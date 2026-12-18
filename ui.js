@@ -138,6 +138,10 @@ const UI = (function () {
     svg = svgEl;
     handlers = h;
     logBox = document.getElementById('gamelog');
+    logBox.addEventListener('click', e => {
+      const line = e.target.closest('p[data-i]');
+      if (line) handlers.onLog(+line.dataset.i);
+    });
     window.addEventListener('resize', placeLog);
     svg.innerHTML =
       `<rect x="0" y="0" width="4904" height="2060" fill="#fff"/>` +
@@ -150,13 +154,13 @@ const UI = (function () {
       rulesMarkup() +
       boardMarkup() +
       coordsMarkup() +
-      `<g id="fills"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g>` +
+      `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
       `<rect class="panel" x="3590" y="73" width="1240" height="1180"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       text(3630, 208, 29, 'M move · S shoot · T trade · R range up · X destroyed', ' fill="#666"') +
       `<g id="actions"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    for (const id of ['rounds', 'info', 'turns', 'fills', 'hl', 'ranges', 'tanks', 'actions', 'hits']) {
+    for (const id of ['rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.hits.addEventListener('click', e => {
@@ -376,7 +380,8 @@ const UI = (function () {
         : kind === 'k' ? `${who(v[0])} <code>X ${Rules.square(v[1], v[2])}</code>`
         : kind === 'w' ? `${who(v[0])} Win`
         : `${who(v[0])} pass`;
-      s += n < firstDraft ? `<p>${line}</p>` : `<p class="draft">${line} (not committed)</p>`;
+      const cls = (n < firstDraft ? '' : 'draft') + (ctx.review === n ? ' sel' : '');
+      s += `<p data-i="${n}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${line}${n < firstDraft ? '' : ' (not committed)'}</p>`;
       raised = 0;
     });
     return s || '<p class="empty">No moves yet.</p>';
@@ -399,9 +404,10 @@ const UI = (function () {
     placeLog();
     const html = logMarkup(state, ctx);
     if (html === logHtml) return;
-    const follow = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 40;
+    const top = logBox.scrollTop;
+    const follow = ctx.review === null && top + logBox.clientHeight >= logBox.scrollHeight - 40;
     logBox.innerHTML = logHtml = html;
-    if (follow) logBox.scrollTop = logBox.scrollHeight;
+    logBox.scrollTop = follow ? logBox.scrollHeight : top;     // picking a line must not move the list
   }
 
   // ctx.draft = actions drafted this turn and not yet committed, ctx.redo = actions that can be redone.
@@ -421,7 +427,10 @@ const UI = (function () {
   function actionsMarkup(state, ctx, cur) {
     const over = state.phase === 'over';
     let head, hint;
-    if (over && !ctx.canAct) {
+    if (ctx.review !== null) {
+      head = 'Looking back';
+      hint = `Round ${state.round}. Click the line again, or Back to now.`;
+    } else if (over && !ctx.canAct) {
       head = `${esc(Rules.byId(state, state.winner).name)} wins!`;
       hint = 'Game over.';
     } else if (ctx.canAct) {
@@ -437,7 +446,7 @@ const UI = (function () {
       hint = ctx.spectator ? 'You are watching this game.' : 'Waiting…';
     }
     if (ctx.offline) hint = 'Connection lost. Reconnecting…';
-    else if (ctx.message) hint = ctx.message;
+    else if (ctx.message && ctx.review === null) hint = ctx.message;
 
     let s = `<rect class="panel" x="3590" y="1290" width="1240" height="560"/>` +
       text(3630, 1350, 48, head, ' font-weight="bold"') +
@@ -447,9 +456,13 @@ const UI = (function () {
       `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><title>${tip}</title><rect x="${x}" y="1306" width="${w}" height="58" fill="#fff"/>` +
       text(x + w / 2, 1347, 34, label, ' text-anchor="middle"') + `</g>`;
     const n = k => k > 0 ? ` <tspan font-size="26" fill="#666">(${k})</tspan>` : '';
-    s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
-    s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
-    s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct, 'Lock in your actions and end your turn');
+    if (ctx.review !== null) {
+      s += small('now', 4450, 350, '<tspan font-weight="bold">Back to now</tspan>', true, 'Return to the current board (Esc)');
+    } else {
+      s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
+      s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
+      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct, 'Lock in your actions and end your turn');
+    }
     const row = i => 1420 + i * 100;
     buttons(state, ctx, cur).forEach((b, i) => {
       const y = row(i);
@@ -479,6 +492,108 @@ const UI = (function () {
     return s;
   }
 
+  // How many range-ups the reviewed log line stands for (back-to-back ones share a line).
+  function rangeRun(ctx) {
+    const log = ctx.history, [round, , seat] = log[ctx.review];
+    let by = 1;
+    while (log[ctx.review - by] && log[ctx.review - by][1] === 'r' && log[ctx.review - by][2] === seat && log[ctx.review - by][0] === round) by++;
+    return by;
+  }
+
+  // Looking back at a range increase: a chessboard of white and the player's colour on the squares it added.
+  function gainMarkup(state, ctx) {
+    if (ctx.review === null || ctx.history[ctx.review][1] !== 'r') return '';
+    const p = state.players[ctx.history[ctx.review][2]], before = p.range - rangeRun(ctx);
+    // Drawn square by square: a repeating <pattern> gets resampled and leaves a half-shade blur beside each edge.
+    const q = CELL / 4, inset = 3;            // 4x4 per board square, kept just clear of the grid lines
+    let white = '', grey = '', fills = '', edges = '';
+    const rect = (x, y, w, h) => `M${x} ${y}h${w}v${h}h${-w}z`;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const away = Rules.dist(p, { x, y });
+        if (away <= before || away > p.range) continue;
+        const left = BX + x * CELL, top = BY + y * CELL;
+        const back = rect(left + inset, top + inset, CELL - 2 * inset, CELL - 2 * inset);
+        if (Rules.inGrey(x, y)) grey += back; else white += back;   // the grey centre stays grey
+        for (let j = 0; j < 4; j++) {
+          for (let i = j % 2; i < 4; i += 2) {
+            const x1 = left + Math.max(i * q, inset), x2 = left + Math.min((i + 1) * q, CELL - inset);
+            const y1 = top + Math.max(j * q, inset), y2 = top + Math.min((j + 1) * q, CELL - inset);
+            fills += rect(x1, y1, x2 - x1, y2 - y1);
+            edges += rect(x1 + 1.3, y1 + 1.3, x2 - x1 - 2.6, y2 - y1 - 2.6);
+          }
+        }
+      }
+    }
+    const colour = TANK[p.color].edge;
+    return `<path class="mark-gain" d="${white}" fill="#fff"/><path class="mark-gain" d="${grey}" fill="#d9d9d9"/><g shape-rendering="crispEdges">` +
+      `<path d="${fills}" fill="${colour}" fill-opacity="${TINT}"/>` +
+      `<path d="${edges}" fill="none" stroke="${colour}" stroke-width="1" vector-effect="non-scaling-stroke" stroke-opacity="0.4"/></g>`;   // 1px at any size, so all match
+  }
+
+  // What one log line did, drawn over the board as it was just after it.
+  function marksMarkup(state, ctx) {
+    if (ctx.review === null) return '';
+    const log = ctx.history, entry = log[ctx.review], [, kind, seat] = entry;
+    const player = i => state.players[i];
+    const centre = p => [cellCx(p.x), cellCy(p.y)];
+    const colour = TANK[player(seat).color].edge;
+    // a straight piece from a to b, pulled in at the ends so the tanks stay visible
+    const towards = (a, b, by) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0] + (b[0] - a[0]) * by / d, a[1] + (b[1] - a[1]) * by / d]; };
+    const line = (points, stroke, dash, width = 10) => {
+      const d = 'M' + points.map(p => p.join(' ')).join('L');
+      return `<path d="${d}" fill="none" stroke="#fff" stroke-width="${width + 10}" stroke-linejoin="round" stroke-linecap="round"/>` +
+        `<path class="mark-line" d="${d}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round"${dash ? ' stroke-dasharray="22 14"' : ''}/>`;
+    };
+    const arrowHead = (from, to, fill) => {
+      const deg = Math.atan2(to[1] - from[1], to[0] - from[0]) * 180 / Math.PI;
+      return `<path d="M0 0L-36 -22L-36 22Z" transform="translate(${to[0]} ${to[1]}) rotate(${deg})" fill="${fill}" stroke="#fff" stroke-width="5"/>`;
+    };
+    const arrow = (from, to, stroke, dash) => {
+      const gap = Math.min(62, Math.hypot(to[0] - from[0], to[1] - from[1]) * 0.24);   // smaller between neighbours
+      const a = towards(from, to, gap), b = towards(to, from, gap);
+      return line([a, towards(b, a, 28)], stroke, dash) + arrowHead(a, b, stroke);
+    };
+    const label = (x, y, words, fill) =>
+      `<text class="mark-label" x="${x}" y="${y}" font-size="50" font-weight="bold" text-anchor="middle" fill="${fill}" ` +
+      `stroke="#fff" stroke-width="12" paint-order="stroke">${words}</text>`;
+    const box = (x, y, stroke, extra) =>
+      `<rect x="${BX + x * CELL + 8}" y="${BY + y * CELL + 8}" width="${CELL - 16}" height="${CELL - 16}" rx="14" fill="none" stroke="${stroke}" stroke-width="12"${extra || ''}/>`;
+    const above = p => [cellCx(p.x), p.y > 0 ? BY + p.y * CELL - 4 : BY + (p.y + 1) * CELL + 40];
+
+    if (kind === 'm') {
+      const path = entry[3], squares = [{ x: path[0], y: path[1] }];
+      const taken = (x, y) => state.players.some((p, i) => i !== seat && p.alive && p.x === x && p.y === y);
+      for (let i = 2; i < path.length; i += 2) {
+        const a = squares[squares.length - 1], b = { x: path[i], y: path[i + 1] };
+        // a two-step corner move: go round the side that is not occupied
+        if (a.x !== b.x && a.y !== b.y) squares.push(taken(b.x, a.y) ? { x: a.x, y: b.y } : { x: b.x, y: a.y });
+        squares.push(b);
+      }
+      const pts = squares.map(centre), n = pts.length;
+      pts[n - 1] = towards(pts[n - 1], pts[n - 2], 62);                       // stop short of the tank
+      const shaft = pts.slice(0, n - 1).concat([towards(pts[n - 1], pts[n - 2], 28)]);
+      let s = box(path[0], path[1], colour, ' stroke-dasharray="20 14"') + line(shaft, colour) + arrowHead(pts[n - 2], pts[n - 1], colour);
+      for (let i = 2; i < path.length - 2; i += 2) s += `<circle cx="${cellCx(path[i])}" cy="${cellCy(path[i + 1])}" r="13" fill="#fff" stroke="${colour}" stroke-width="7"/>`;
+      return s;
+    }
+    if (kind === 's' || kind === 't') {
+      const to = { x: entry[4], y: entry[5] }, shot = kind === 's', ink = shot ? '#e00000' : '#000';
+      // the label goes on the far side of the target from where the arrow comes in
+      let [lx, ly] = above(to);
+      if (player(seat).y < to.y && to.y < N - 1) ly = BY + (to.y + 1) * CELL + 44;
+      return arrow(centre(player(seat)), centre(to), ink, !shot) + box(to.x, to.y, ink) + label(lx, ly, shot ? '\u22121 HP' : '+1 AP', ink);
+    }
+    if (kind === 'r') return box(player(seat).x, player(seat).y, colour);   // the new squares are drawn by gainMarkup
+    if (kind === 'k') {
+      const x = cellCx(entry[3]), y = cellCy(entry[4]), r = 56;
+      return line([[x - r, y - r], [x + r, y + r]], '#e00000', false, 16) + line([[x - r, y + r], [x + r, y - r]], '#e00000', false, 16);
+    }
+    const who = player(seat), [lx, ly] = above(who);
+    return box(who.x, who.y, colour) + label(lx, ly, kind === 'w' ? 'Win' : 'pass', '#000');
+  }
+
+  // state = the board to draw (possibly a past one); ctx.history / ctx.round describe the game as it is now.
   function render(state, ctx) {
     if (!svg || !state) return;
     const key = state.startedAt;
@@ -494,9 +609,11 @@ const UI = (function () {
     layers.info.innerHTML = infoMarkup(state, ctx);
     highlights(state, ctx, cur);
     layers.fills.innerHTML = rangeFillMarkup(state);
+    layers.gain.innerHTML = gainMarkup(state, ctx);
     layers.ranges.innerHTML = rangesMarkup(state);
     syncTanks(state);
-    renderLog(state, ctx);
+    layers.marks.innerHTML = marksMarkup(state, ctx);
+    renderLog(ctx.live || state, ctx);
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);
     fitTags(layers.turns);
     fitTags(layers.info);

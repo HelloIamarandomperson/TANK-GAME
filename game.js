@@ -46,6 +46,7 @@
   let myName = localStorage.getItem('tank_name') || '';
 
   // ---- state ----
+  let review = null;           // index of the log entry being looked back at, or null for the live board
   let st = null;               // the committed game snapshot (see rules.js): what everyone agrees on
   // Your turn is a draft until you press Commit: pending holds the actions tried so far, redone the ones
   // you undid, and view is the board as it would look with the draft applied (null when there is no draft).
@@ -71,7 +72,8 @@
     return {
       room, mode, message, offline, isLocal: LOCAL,
       myId: LOCAL ? (c && c.id) : myId,
-      canAct: canAct(), draft: pending.length, redo: redone.length,
+      canAct: canAct() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
+      draft: pending.length, redo: redone.length,
       draftLog: view ? view.history.length - (st.history || []).length : 0,
       spectator: !LOCAL && !iAmPlayer()
     };
@@ -79,7 +81,7 @@
 
   function render() {
     if (!st) return;
-    UI.render(shown(), ctx());
+    UI.render(review === null ? shown() : Rules.rewind(shown(), review), ctx());
     document.title = canAct() ? 'Your turn - Tank Tactics' : 'Tank Tactics';
   }
 
@@ -98,6 +100,8 @@
   function adopt(s, mine) {
     const prev = st;
     pending = []; redone = []; view = null;            // a new committed state replaces any draft
+    // keep looking back only if the line being looked at is still the same one
+    if (review !== null && !(prev && prev.startedAt === s.startedAt && JSON.stringify((s.history || [])[review]) === JSON.stringify((prev.history || [])[review]))) review = null;
     const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn;
     st = s;
 
@@ -135,7 +139,7 @@
   // ---- player input ----
   // Try an action as part of the draft. It is checked against the draft so far, but not published.
   function perform(action) {
-    if (!canAct()) return;
+    if (!canAct() || review !== null) return;
     const a = Object.assign({ by: cur().id }, action);
     const r = Rules.apply(shown(), a);
     if (!r.ok) { message = r.error; render(); return; }
@@ -145,7 +149,7 @@
   }
 
   function undo() {
-    if (!canAct() || !pending.length) return;
+    if (!canAct() || review !== null || !pending.length) return;
     redone.push(pending.pop());
     view = pending.length ? Rules.preview(st, pending).state : null;
     message = '';
@@ -154,7 +158,7 @@
   }
 
   function redo() {
-    if (!canAct() || !redone.length) return;
+    if (!canAct() || review !== null || !redone.length) return;
     const a = redone[redone.length - 1];
     const r = Rules.apply(shown(), a);
     if (!r.ok) { redone = []; render(); return; }
@@ -165,14 +169,21 @@
 
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   function commit() {
-    if (!canAct()) return;
+    if (!canAct() || review !== null) return;
     const r = Rules.applyTurn(st, pending);
     if (!r.ok) { message = r.error; render(); return; }
     adopt(r.state, true);
   }
 
+  // Look back at a log line (again to return). It only changes what this screen shows.
+  function onLog(i) {
+    review = review === i ? null : i;
+    mode = null; message = '';
+    render();
+  }
+
   function onCell(x, y) {
-    if (!canAct()) return;
+    if (!canAct() || review !== null) return;
     if (!mode) { message = 'Choose an action first.'; render(); return; }
     if (mode === 'move') { perform({ type: 'move', to: { x, y } }); return; }
     const t = shown().players.find(p => p.alive && p.x === x && p.y === y);
@@ -189,7 +200,8 @@
 
   function onButton(id) {
     if (id === 'copy') { copyInvite(); return; }
-    if (!canAct()) return;
+    if (id === 'now') { review = null; render(); return; }
+    if (!canAct() || review !== null) return;
     if (id === 'undo') { undo(); return; }
     if (id === 'redo') { redo(); return; }
     if (id === 'commit') { commit(); return; }
@@ -199,9 +211,9 @@
     render();
   }
 
-  UI.init($('stage'), { onCell, onButton });
+  UI.init($('stage'), { onCell, onButton, onLog });
   window.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && mode) { mode = null; render(); }
+    if (e.key === 'Escape' && (mode || review !== null)) { mode = null; review = null; render(); }
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z' && !(e.target && e.target.tagName === 'INPUT')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y' && !(e.target && e.target.tagName === 'INPUT')) { e.preventDefault(); redo(); }

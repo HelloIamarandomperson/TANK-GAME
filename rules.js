@@ -145,7 +145,10 @@
       else if (e.t === 'win') log.push([round, 'w', seat(e.id)]);
     }
     if (action.type === 'end' && action.pass) log.push([round, 'p', turn]);
-    if (action.type === 'end' && log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
+    if (action.type === 'end' && log.length > LOG_LIMIT) {
+      log.splice(0, log.length - LOG_LIMIT);
+      while (log[0] && log[0][1] === 'k') log.shift();    // never start on a 'k' whose shot has been dropped
+    }
   }
 
   // action: { by, type: 'move'|'shoot'|'trade'|'range'|'end', to?, target?, pass? }
@@ -272,6 +275,71 @@
     return a;
   }
 
+  // ---- looking back ----
+  // Who was acting when entry i was logged ('k' names the victim; the actor is whoever fired before it).
+  const actorOf = (log, i) => log[i][1] === 'k' ? actorOf(log, i - 1) : log[i][2];
+
+  // A shot, the destruction it causes and the win that follows are one moment.
+  function momentEnd(log, i) {
+    while (log[i + 1] && (log[i + 1][1] === 'k' || log[i + 1][1] === 'w')) i++;
+    return i;
+  }
+
+  // The game as it was just after log entry `index`, rebuilt by undoing the later entries one at a time
+  // from where the game is now. So nothing extra has to be saved, and it also works when the log
+  // only starts part way through a game.
+  function rewind(state, index) {
+    const log = state.history || [];
+    if (!log[index]) return state;
+    index = momentEnd(log, index);
+    const s = clone(state);
+    const turnGain = p => (inGrey(p.x, p.y) ? 2 : 1);
+
+    // if the next player's turn has already begun, take back the AP they were given for it
+    const last = actorOf(log, log.length - 1);
+    if (s.phase === 'playing' && s.turn !== last) {
+      s.players[s.turn].ap -= turnGain(s.players[s.turn]);
+      s.turn = last;
+    }
+
+    let then = null;                                    // the snapshot asked for
+    const shooters = new Set(log.filter(e => e[1] === 's').map(e => e[2]));
+    for (let i = log.length - 1; i >= 0; i--) {
+      if (i === index) then = clone(s);
+      const [round, kind, seat, a] = log[i];
+      const actor = actorOf(log, i), p = s.players[actor];
+      if (kind === 'm') { p.x = a[0]; p.y = a[1]; p.ap += a.length / 2 - 1; }
+      else if (kind === 's') { p.ap++; s.players[a].hp++; }
+      else if (kind === 't') { p.ap++; s.players[a].ap--; }
+      else if (kind === 'r') { p.ap++; p.range--; }
+      else if (kind === 'k') { Object.assign(s.players[seat], { alive: true, diedAt: 0 }); s.deaths--; }
+      else if (kind === 'w') { s.phase = 'playing'; s.winner = null; }
+      // crossing into an earlier turn: undo the AP this turn started with
+      if (i > 0 && (actorOf(log, i - 1) !== actor || log[i - 1][0] !== round)) {
+        p.ap -= turnGain(p);
+        s.turn = actorOf(log, i - 1);
+      }
+    }
+
+    // Guns point at the last thing shot, so replay the shots up to that moment. (s is now the start.)
+    const at = s.players.map(p => ({ x: p.x, y: p.y }));
+    then.players.forEach((p, k) => {
+      if (shooters.has(k)) p.facing = facingTo(6 - SPAWNS[k][0], 6 - SPAWNS[k][1]);   // else: never changed
+    });
+    for (let i = 0; i <= index; i++) {
+      const [, kind, seat, a, x, y] = log[i];
+      if (kind === 'm') at[seat] = { x: a[a.length - 2], y: a[a.length - 1] };
+      else if (kind === 's') then.players[seat].facing = facingTo(x - at[seat].x, y - at[seat].y);
+    }
+
+    then.round = log[index][0];
+    then.turn = actorOf(log, index);
+    then.history = log.slice(0, index + 1);
+    then.shot = [];
+    then.ev = [];
+    return then;
+  }
+
   // Is snapshot a newer than snapshot b? (a newer game beats an older one; within a game, seq decides)
   function newer(a, b) {
     if (!b) return true;
@@ -281,6 +349,6 @@
 
   return {
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
-    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square
+    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
   };
 });

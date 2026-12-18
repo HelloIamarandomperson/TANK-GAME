@@ -56,7 +56,10 @@
       padding: 0 30px; font-size: 36px; line-height: 1.35; scrollbar-width: auto; }
     #gamelog h4 { margin: 18px 0 6px; font-size: 32px; color: #555; border-bottom: 2px solid #ccc; }
     #gamelog h4:first-child { margin-top: 0; }
-    #gamelog p { margin: 4px 0; }
+    #gamelog p { margin: 4px 0; cursor: pointer; }
+    #gamelog p[data-i]:hover { background: #eee; }
+    #gamelog p.sel, #gamelog p.sel:hover { background: #ffff00; }
+    #marks { pointer-events: none; }
     #gamelog code { font: inherit; font-family: Consolas, Menlo, monospace; }
     #gamelog i { display: inline-block; width: 24px; height: 24px; margin-right: 8px; }
     #gamelog i.after { margin: 0 0 0 8px; }

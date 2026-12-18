@@ -357,4 +357,87 @@ test('squares are named like chess: a1 bottom-left, m13 top-right', () => {
   assert.equal(R.square(3, 9), 'd4');
 });
 
+// Plays random but legal games, remembering the board after every log entry, then checks that rewind()
+// rebuilds each of those boards exactly.
+function randomGame(seed, players) {
+  let n = seed;
+  const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  let s = R.createGame(roster(players), 1);
+  const seen = [];
+  const keep = st => { seen[st.history.length - 1] = st; };
+  for (let turns = 0; s.phase === 'playing' && turns < 150; turns++) {
+    const by = s.players[s.turn].id;
+    let acted = false;
+    while (s.phase === 'playing' && s.players[s.turn].ap > 0 && rnd() < 0.75) {
+      const me = s.players[s.turn], targets = R.inRange(s, me.id), open = targets.filter(t => !s.shot.includes(t.id));
+      const roll = rnd();
+      let a;
+      if (open.length && roll < 0.4) a = { type: 'shoot', target: pick(open).id };
+      else if (targets.length && roll < 0.5) a = { type: 'trade', target: pick(targets).id };
+      else if (roll < 0.6) a = { type: 'range' };
+      else {
+        const moves = R.moveTargets(s, me.id);
+        if (!moves.length) break;
+        const c = pick(moves);
+        a = { type: 'move', to: { x: c.x, y: c.y } };
+      }
+      s = R.apply(s, Object.assign({ by }, a)).state;
+      acted = true;
+      keep(s);
+    }
+    if (s.phase !== 'playing') break;
+    const before = s;
+    s = R.apply(s, { by, type: 'end', pass: !acted }).state;
+    if (!acted) seen[s.history.length - 1] = before;       // a pass is logged; the board is as it was before it
+  }
+  return { final: s, seen };
+}
+
+const view = s => ({
+  turn: s.turn, round: s.round, phase: s.phase, winner: s.winner,
+  players: s.players.map(p => [p.x, p.y, p.hp, p.range, p.ap, p.alive, p.diedAt, p.facing || 0])   // (-0 and 0 are the same angle)
+});
+
+test('rewind rebuilds the board after every entry of many random games', () => {
+  let checked = 0, finished = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const { final, seen } = randomGame(seed, 2 + seed % 3);
+    if (final.phase === 'over') finished++;
+    seen.forEach((then, i) => {
+      if (!then) return;                                   // a shot that killed: same moment as the entries after it
+      assert.deepEqual(view(R.rewind(final, i)), view(then), `seed ${seed}, entry ${i}`);
+      checked++;
+    });
+  }
+  assert.ok(checked > 3000 && finished > 50, `checked ${checked}, finished ${finished}`);
+});
+
+test('rewind also works when the log only starts part way through', () => {
+  const { final, seen } = randomGame(7, 4);
+  const cut = 10, late = Object.assign({}, final, { history: final.history.slice(cut) });
+  seen.forEach((then, i) => {
+    if (!then || i < cut) return;
+    const got = view(R.rewind(late, i - cut)), want = view(then);
+    got.players.forEach(p => p.pop()); want.players.forEach(p => p.pop());      // gun angle before the log began is unknown
+    assert.deepEqual(got, want, `entry ${i}`);
+  });
+});
+
+test('rewind does not change the game it is given', () => {
+  const { final } = randomGame(3, 3);
+  const before = JSON.stringify(final);
+  R.rewind(final, 2);
+  assert.equal(JSON.stringify(final), before);
+});
+
+test('trimming a very long log never leaves a destroyed line without its shot', () => {
+  const s = R.createGame(roster(2), 1);
+  s.history = [[1, 's', 0, 1, 0, 0], [1, 'k', 1, 0, 0]];
+  while (s.history.length < 1000) s.history.push([1, 'p', 0]);
+  const out = R.applyTurn(s, []).state;                        // one more entry: the oldest is trimmed
+  assert.equal(out.history[0][1], 'p');
+  assert.ok(R.rewind(out, 0));
+});
+
 console.log(`\n${passed} passed`);

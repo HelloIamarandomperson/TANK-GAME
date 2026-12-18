@@ -16,6 +16,9 @@ Extra things:
 - `index.html?local` plays all four tanks hot-seat on one screen, with no network.
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
+- **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
+  for it (for a range increase, a checkerboard on the newly gained squares). Click the line again, press **Back to now**
+  or Esc to return. This is only on your own screen.
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
 - The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
   named like chess (letters a to m across, numbers 1 to 13 from the bottom). `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob` shoot Bob,
