@@ -27,6 +27,20 @@ const UI = (function () {
   const cellCx = x => BX + (x + 0.5) * CELL;
   const cellCy = y => BY + (y + 0.5) * CELL;
 
+  // Put text on the clipboard. If the browser refuses, show it in a box to copy by hand. Resolves to true if copied.
+  function copyText(value) {
+    const manual = () => {
+      const box = document.getElementById('copyFail'), area = document.getElementById('copyText');
+      area.value = value;
+      box.hidden = false;
+      area.select();
+      document.getElementById('copyClose').onclick = () => { box.hidden = true; };
+      return false;
+    };
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) return Promise.resolve(manual());
+    return navigator.clipboard.writeText(value).then(() => true, manual);
+  }
+
   // ---------- artwork ----------
   function tankInner(color) {
     const c = TANK[color] || TANK.yellow, T = ART.tank, P = T.parts;
@@ -158,9 +172,10 @@ const UI = (function () {
       `<rect class="panel" x="3590" y="73" width="1240" height="1180"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       text(3630, 208, 29, 'M move · S shoot · T trade · R range up · X destroyed', ' fill="#666"') +
+      `<g id="logbtn"></g>` +
       `<g id="actions"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    for (const id of ['rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'actions', 'hits']) {
+    for (const id of ['rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.hits.addEventListener('click', e => {
@@ -171,9 +186,13 @@ const UI = (function () {
       const b = e.target.closest && e.target.closest('[data-btn]');
       if (b && !b.classList.contains('off')) handlers.onButton(b.dataset.btn);
     });
+    layers.logbtn.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-btn]');
+      if (b && !b.classList.contains('off')) handlers.onButton(b.dataset.btn);
+    });
     layers.info.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-btn]');
-      if (b) handlers.onButton(b.dataset.btn);
+      if (b && !b.classList.contains('off')) handlers.onButton(b.dataset.btn);
     });
   }
 
@@ -410,6 +429,23 @@ const UI = (function () {
     logBox.scrollTop = follow ? logBox.scrollHeight : top;     // picking a line must not move the list
   }
 
+  // Scroll the log so the line for entry i is in view (stepping through a replay).
+  function showLine(i) {
+    const line = logBox && logBox.querySelector(`p[data-i="${i}"]`);
+    if (!line) return;
+    const top = line.offsetTop, bottom = top + line.offsetHeight;
+    if (top - 60 < logBox.scrollTop) logBox.scrollTop = top - 60;          // 60: room for the round heading
+    else if (bottom > logBox.scrollTop + logBox.clientHeight) logBox.scrollTop = bottom - logBox.clientHeight;
+  }
+
+  // Copy replay sits in the top right corner of the log.
+  function copyButtonMarkup(ctx) {
+    const on = ctx.canShare;                  // only committed actions can be shared
+    return `<g class="btn${on ? '' : ' off'}" data-btn="replay"><title>Copy this game as a replay code to send to someone</title>` +
+      `<rect x="4450" y="110" width="350" height="58" fill="#fff"/>` +
+      text(4625, 151, 34, ctx.copied ? 'Copied!' : 'Copy replay', ' text-anchor="middle"') + `</g>`;
+  }
+
   // ctx.draft = actions drafted this turn and not yet committed, ctx.redo = actions that can be redone.
   function buttons(state, ctx, cur) {
     const ap = cur ? cur.ap : 0;
@@ -424,7 +460,23 @@ const UI = (function () {
     ].map(b => Object.assign(b, { sel: ctx.mode === b.id }));
   }
 
+  // The panel under the log while watching a replay.
+  function replayMarkup(state, ctx) {
+    const { step, steps } = ctx.replay;
+    let s = `<rect class="panel" x="3590" y="1290" width="1240" height="560"/>` +
+      text(3630, 1350, 48, 'Replay', ' font-weight="bold"') +
+      text(3630, 1396, 36, esc(ctx.message || `Round ${state.round} · step ${step} of ${steps}. Press Next, or click a log line.`));
+    [['next', '<tspan font-weight="bold">Next</tspan>', step < steps], ['list', 'All replays', true]]
+      .forEach(([id, label, on], i) => {
+        const y = 1420 + i * 100;
+        s += `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="3620" y="${y}" width="1180" height="90" fill="#fff"/>` +
+          text(4210, y + 59, 44, label, ' text-anchor="middle"') + `</g>`;
+      });
+    return s;
+  }
+
   function actionsMarkup(state, ctx, cur) {
+    if (ctx.replay) return replayMarkup(state, ctx);
     const over = state.phase === 'over';
     let head, hint;
     if (ctx.review !== null) {
@@ -445,7 +497,8 @@ const UI = (function () {
       head = `${esc(cur.name)}’s turn`;
       hint = ctx.spectator ? 'You are watching this game.' : 'Waiting…';
     }
-    if (ctx.offline) hint = 'Connection lost. Reconnecting…';
+    if (ctx.outdated) hint = Rules.NEWER;
+    else if (ctx.offline) hint = 'Connection lost. Reconnecting…';
     else if (ctx.message && ctx.review === null) hint = ctx.message;
 
     let s = `<rect class="panel" x="3590" y="1290" width="1240" height="560"/>` +
@@ -476,6 +529,7 @@ const UI = (function () {
   }
 
   function infoMarkup(state, ctx) {
+    if (ctx.replay) return text(113, 262, 34, '<tspan font-weight="bold">Replay</tspan>');
     const me = state.players.find(p => p.id === ctx.myId);
     let s = text(113, 262, 34, `Room: <tspan font-weight="bold">${esc(ctx.room)}</tspan>`);
     if (me) {
@@ -485,10 +539,15 @@ const UI = (function () {
     } else {
       s += text(113, 322, 34, 'Spectating');
     }
-    if (!ctx.isLocal) {
-      s += `<g class="btn" data-btn="copy"><rect x="113" y="360" width="420" height="64" fill="#fff"/>` +
-        text(323, 403, 30, 'Copy invite link', ' text-anchor="middle"') + `</g>`;
-    }
+    const buttons = [
+      !ctx.isLocal && ['copy', 'Copy invite link', true],
+      ['past', 'Past games', true]
+    ].filter(Boolean);
+    buttons.forEach(([id, label, on], i) => {
+      const y = 360 + i * 80;
+      s += `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="113" y="${y}" width="420" height="64" fill="#fff"/>` +
+        text(323, y + 43, 30, label, ' text-anchor="middle"') + `</g>`;
+    });
     return s;
   }
 
@@ -614,10 +673,11 @@ const UI = (function () {
     syncTanks(state);
     layers.marks.innerHTML = marksMarkup(state, ctx);
     renderLog(ctx.live || state, ctx);
+    layers.logbtn.innerHTML = copyButtonMarkup(ctx);
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);
     fitTags(layers.turns);
     fitTags(layers.info);
   }
 
-  return { init, render, tankChip, TANK };
+  return { init, render, tankChip, copyText, showLine, TANK };
 })();

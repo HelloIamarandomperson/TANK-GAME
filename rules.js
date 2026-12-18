@@ -20,12 +20,28 @@
 
   const NO_AP = 'You have no action points left.';
 
+  // ---- versions ----
+  // Every game, and so every replay code, records the version it was made with and keeps it for its whole life,
+  // so a log is always read with the rules that wrote it. When a change would alter how a log is written or
+  // replayed (AP, costs, damage, a new kind of action, the board, the shape of a replay code...):
+  //   1. add 1 to VERSION and give RULESETS a new entry, leaving the older entries exactly as they are;
+  //   2. wherever behaviour differs, choose by the game's version (rulesOf), in apply, rewind, replay.js and ui.js;
+  //   3. keep the old version 1 replay in replay.test.js passing, and add one for the new version.
+  const VERSION = 1;
+  const RULESETS = {
+    1: { turnAp: 1, greyAp: 2 }               // AP gained at the start of a turn: normally, and in the grey zone
+  };
+  const NEWER = 'This needs a newer version of the game. Refresh the page.';
+
   const key = (x, y) => x + ',' + y;
   const inBounds = (x, y) => x >= 0 && y >= 0 && x < BOARD && y < BOARD;
   const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);   // range is a diamond
   const inGrey = (x, y) => x >= GREY_MIN && x <= GREY_MAX && y >= GREY_MIN && y <= GREY_MAX;
   const clone = s => JSON.parse(JSON.stringify(s));
   const byId = (s, id) => s.players.find(p => p.id === id);
+  const versionOf = s => s.v || 1;            // games from before versions were recorded are version 1
+  const rulesOf = s => RULESETS[versionOf(s)];
+  const turnAp = (s, p) => (inGrey(p.x, p.y) ? rulesOf(s).greyAp : rulesOf(s).turnAp);
   const fail = error => ({ ok: false, error });
 
   // Turret angle in degrees for the tank art (0 = barrel pointing down the screen).
@@ -45,17 +61,17 @@
       };
     });
     const s = {
-      startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
+      v: VERSION, startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
       round: 1, turn: 0, players, shot: [], deaths: 0, winner: null, ev: [], history: []
     };
     startTurn(s);
     return s;
   }
 
-  // Start of a turn: gain 1 AP, or 2 AP when standing in the grey zone.
+  // Start of a turn: gain AP, more when standing in the grey zone.
   function startTurn(s) {
     const p = s.players[s.turn];
-    p.ap += inGrey(p.x, p.y) ? 2 : 1;
+    p.ap += turnAp(s, p);
     s.shot = [];
   }
 
@@ -153,6 +169,7 @@
 
   // action: { by, type: 'move'|'shoot'|'trade'|'range'|'end', to?, target?, pass? }
   function apply(s, action) {
+    if (!rulesOf(s)) return fail(NEWER);
     if (s.phase !== 'playing') return fail('The game is over.');
     if (action.by !== s.players[s.turn].id) return fail('It is not your turn.');
     const n = clone(s);
@@ -293,7 +310,7 @@
     if (!log[index]) return state;
     index = momentEnd(log, index);
     const s = clone(state);
-    const turnGain = p => (inGrey(p.x, p.y) ? 2 : 1);
+    const turnGain = p => turnAp(state, p);
 
     // if the next player's turn has already begun, take back the AP they were given for it
     const last = actorOf(log, log.length - 1);
@@ -348,6 +365,7 @@
   }
 
   return {
+    VERSION, RULESETS, NEWER, versionOf,
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
     dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
   };

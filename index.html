@@ -65,6 +65,18 @@
     #gamelog i.after { margin: 0 0 0 8px; }
     #gamelog b.target { font-weight: normal; }
     #gamelog .draft, #gamelog .empty { color: #777; font-style: italic; }
+    /* ---- replays ---- */
+    textarea { font: 14px Consolas, Menlo, monospace; width: 100%; box-sizing: border-box; border: 1px solid #000; padding: 8px; resize: vertical; word-break: break-all; }
+    #replays .box { width: min(760px, 94vw); max-height: 94vh; overflow-y: auto; }
+    #replays h3 { margin: 22px 0 6px; }
+    #replayMsg { color: #b00; min-height: 1.2em; }
+    #pastList { list-style: none; padding: 0; margin: 0; }
+    #pastList li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #ddd; }
+    #pastList li div { flex: 1; min-width: 0; }
+    #pastList .who { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+    #pastList .who span { display: flex; align-items: center; gap: 4px; white-space: pre; }
+    #pastList em { display: block; color: #666; font-size: 14px; margin-top: 2px; }
+    #codeBtn { align-self: flex-start; }
     .tank { transition: transform .35s ease; }
     .barrel { transition: transform .3s ease; }
   </style>
@@ -101,6 +113,7 @@
       </div>
 
       <p id="lobbyMsg"></p>
+      <p><a href="?replay" target="_blank">Past games and replays</a></p>
     </div>
   </div>
 
@@ -121,7 +134,29 @@
     <div class="box">
       <h2 id="overTitle"></h2>
       <p id="overSub">Last tank standing.</p>
-      <p><button id="againBtn">Play again</button> <button id="closeBtn">Close</button></p>
+      <p><button id="againBtn">Play again</button> <button id="shareBtn">Copy replay</button> <button id="closeBtn">Close</button></p>
+    </div>
+  </div>
+
+  <div id="replays" class="overlay" hidden>
+    <div class="box">
+      <h2>Replays</h2>
+      <p><label for="codeInput">Watch a replay someone sent you</label></p>
+      <div class="row"><textarea id="codeInput" rows="3" placeholder="Paste the replay code here"></textarea><button id="codeBtn">Watch</button></div>
+      <p id="replayMsg"></p>
+      <h3>Past games on this device</h3>
+      <ul id="pastList"></ul>
+      <p id="noGames" class="hint">None yet. Games you play or watch from now on show up here.</p>
+      <p><a href="index.html">Play a game</a></p>
+    </div>
+  </div>
+
+  <div id="copyFail" class="overlay" hidden>
+    <div class="box">
+      <h2>Copy the replay code</h2>
+      <p>Your browser would not copy it by itself. Select all of this and copy it.</p>
+      <textarea id="copyText" rows="8" readonly></textarea>
+      <p><button id="copyClose">Close</button></p>
     </div>
   </div>
 
@@ -129,7 +164,9 @@
   <script src="config.js"></script>
   <script src="art.js"></script>
   <script src="rules.js"></script>
+  <script src="replay.js"></script>
   <script src="ui.js"></script>
   <script src="game.js"></script>
+  <script src="viewer.js"></script>
 </body>
 </html>

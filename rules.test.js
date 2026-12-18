@@ -440,4 +440,20 @@ test('trimming a very long log never leaves a destroyed line without its shot', 
   assert.ok(R.rewind(out, 0));
 });
 
+test('a game keeps the rules of the version it was made with', () => {
+  assert.equal(R.createGame(roster(2), 1).v, R.VERSION);
+  R.RULESETS[99] = { turnAp: 3, greyAp: 5 };                   // a made-up later rule change
+  try {
+    const later = Object.assign(R.createGame(roster(2), 1), { v: 99 });
+    const next = R.applyTurn(later, []).state;
+    assert.equal(next.players[1].ap, 3);
+    assert.equal(R.rewind(next, 0).players[1].ap, 0);          // taken back by the same rules that gave it
+    const old = R.createGame(roster(2), 1);
+    delete old.v;                                              // saved before versions were recorded
+    assert.equal(R.applyTurn(old, []).state.players[1].ap, 1);
+  } finally { delete R.RULESETS[99]; }
+  const unknown = Object.assign(R.createGame(roster(2), 1), { v: 99 });
+  assert.equal(R.apply(unknown, { by: 'idA', type: 'range' }).error, R.NEWER);
+});
+
 console.log(`\n${passed} passed`);

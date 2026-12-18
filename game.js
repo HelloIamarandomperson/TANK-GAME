@@ -14,6 +14,7 @@
   'use strict';
 
   const params = new URLSearchParams(location.search);
+  if (params.has('replay')) return;           // the replay screen is run by viewer.js instead
   const LOCAL = params.has('local');          // ?local = hot-seat on one screen, no network
   const $ = id => document.getElementById(id);
 
@@ -54,7 +55,9 @@
   let pending = [], redone = [], view = null;
   let mode = null;             // 'move' | 'shoot' | 'trade' | null
   let message = '';
+  let copied = false;          // the Copy replay button says so for a moment
   let offline = false;
+  let outdated = false;        // the room has moved to a newer version than this page: stop touching it
   let overDismissed = false;
   let present = new Set();     // seat ids currently online in the room
   let members = [];            // lobby members [{ id, name, ts }]
@@ -65,12 +68,13 @@
   const shown = () => view || st;      // what is drawn: the draft if there is one
   const cur = () => st && st.players[st.turn];
   const iAmPlayer = () => !!(st && st.players.some(p => p.id === myId));
-  const canAct = () => !!(st && st.phase === 'playing' && (LOCAL || cur().id === myId));
+  const canAct = () => !!(!outdated && st && st.phase === 'playing' && (LOCAL || cur().id === myId));
 
   function ctx() {
     const c = cur();
     return {
-      room, mode, message, offline, isLocal: LOCAL,
+      room, mode, message, offline, outdated, copied, isLocal: LOCAL,
+      canShare: !!(st && st.history && st.history.length),
       myId: LOCAL ? (c && c.id) : myId,
       canAct: canAct() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
       draft: pending.length, redo: redone.length,
@@ -104,6 +108,7 @@
     if (review !== null && !(prev && prev.startedAt === s.startedAt && JSON.stringify((s.history || [])[review]) === JSON.stringify((prev.history || [])[review]))) review = null;
     const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn;
     st = s;
+    Replay.save(localStorage, s, room, LOCAL);      // kept for "Past games"
 
     if (!prev || prev.startedAt !== s.startedAt) overDismissed = false;   // a new game: show its result box again
     document.body.classList.add('playing');
@@ -130,6 +135,7 @@
   // Turn order (and so starting corner) is drawn at random for each new game, by the player who starts it.
   // Hot-seat keeps Player 1 to 4 in order.
   function startGame(players) {
+    if (outdated) return;
     const roster = LOCAL ? players : Rules.shuffle(players);
     const startedAt = Math.max(Date.now(), st ? st.startedAt + 1 : 0);   // always newer than the old game
     overDismissed = false;
@@ -198,8 +204,20 @@
     else { $('inviteUrl').select(); document.execCommand('copy'); done(); }
   }
 
+  // A code for the game as committed so far (never the draft), to paste to someone else.
+  async function copyReplay() {
+    if (!st || !(st.history || []).length) return false;
+    if (!await UI.copyText(await Replay.pack(st))) return false;
+    copied = true; render();
+    $('shareBtn').textContent = 'Copied!';
+    setTimeout(() => { copied = false; $('shareBtn').textContent = 'Copy replay'; render(); }, 1500);
+    return true;
+  }
+
   function onButton(id) {
     if (id === 'copy') { copyInvite(); return; }
+    if (id === 'replay') { copyReplay(); return; }
+    if (id === 'past') { window.open('?replay', '_blank'); return; }   // a new tab, so this game carries on
     if (id === 'now') { review = null; render(); return; }
     if (!canAct() || review !== null) return;
     if (id === 'undo') { undo(); return; }
@@ -221,6 +239,7 @@
   // An uncommitted draft only exists in this page, so warn before it is thrown away.
   window.addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
   $('againBtn').onclick = () => startGame(st.players.map(p => ({ id: p.id, name: p.name, color: p.color })));
+  $('shareBtn').onclick = copyReplay;
   $('closeBtn').onclick = () => { overDismissed = true; showOver(); };
   $('watchBtn').onclick = () => { $('claim').hidden = true; };
 
@@ -372,12 +391,18 @@
   function onStateMsg(msg) {
     const s = msg.data;
     if (!s || !s.players) return;
+    if (Rules.versionOf(s) > Rules.VERSION) {    // made by a newer page: do not guess at it
+      outdated = true; mode = null; pending = []; redone = []; view = null;
+      $('lobbyMsg').textContent = Rules.NEWER;
+      render();
+      return;
+    }
     clearTimeout(replyTimer);                    // someone already answered a sync request
     if (Rules.newer(s, st)) adopt(s, false);     // also ignores the echo of our own publish
   }
 
   function onSyncMsg(msg) {
-    if (msg.clientId === connId || !st) return;
+    if (msg.clientId === connId || !st || outdated) return;
     clearTimeout(replyTimer);
     replyTimer = setTimeout(() => liveCh.publish('state', st), 40 + Math.random() * 300);
   }

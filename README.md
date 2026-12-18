@@ -19,6 +19,14 @@ Extra things:
 - **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
   for it (for a range increase, a checkerboard on the newly gained squares). Click the line again, press **Back to now**
   or Esc to return. This is only on your own screen.
+- **Copy replay** (top right of the log) puts the game so far on your clipboard as a short piece of text (it starts `TTR1:`). Send it to
+  anyone; they open the site, choose **Past games and replays** and paste it. No key or room is needed. A replay
+  steps through the log with **Next** (or the arrow keys), or by clicking any line. It holds player names, colours
+  and moves, never the Ably key.
+  A replay records the game's version: after a rule change old replays still play by their old rules, and a
+  replay or room from a newer version asks you to refresh the page.
+- **Past games** (also under `index.html?replay`) lists the newest 30 games this browser has played or watched,
+  to replay or copy later. The list is kept in the browser only, so clearing site data removes it.
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
 - The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
   named like chess (letters a to m across, numbers 1 to 13 from the bottom). `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob` shoot Bob,
@@ -59,6 +67,9 @@ corner squares, clockwise from the top-left (seat 1 top-left, seat 2 top-right, 
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
 | `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` |
 | `game.js` | Lobby, Ably sync and input handling |
+| `replay.js` | Replay codes and the list of past games (no DOM) |
+| `replay.test.js` | Replay tests: `node replay.test.js` |
+| `viewer.js` | The replay screen (`index.html?replay`) |
 | `ably.min.js` | Ably browser SDK (`@ably/pubsub-device`), vendored |
 | `config.js` | Your Ably key (git-ignored, see `config.example.js`) |
 
