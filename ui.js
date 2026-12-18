@@ -336,7 +336,7 @@ const UI = (function () {
         : ctx.mode === 'shoot' ? 'Click a red tank in range to shoot it.'
         : ctx.mode === 'trade' ? 'Click a yellow tank in range to give it 1 AP.'
         : cur.ap < 1 ? 'No action points left. Undo, or Commit to end your turn.'
-        : '';                                   // the header already says it is your turn
+        : ctx.draft > 0 ? `Draft: ${ctx.draft} not committed yet. Nobody sees it until you commit.` : '';   // the header already says it is your turn
     } else {
       head = `${esc(cur.name)}’s turn`;
       hint = ctx.spectator ? 'You are watching this game.' : 'Waiting…';
@@ -344,13 +344,22 @@ const UI = (function () {
     if (ctx.offline) hint = 'Connection lost. Reconnecting…';
     else if (ctx.message) hint = ctx.message;
 
-    let s = `<rect class="panel" x="3590" y="1290" width="1240" height="720"/>` +
+    let s = `<rect class="panel" x="3590" y="1290" width="1240" height="560"/>` +
       text(3630, 1350, 48, head, ' font-weight="bold"') +
       text(3630, 1396, 36, esc(hint));
-    if (ctx.canAct && ctx.draft > 0) {
-      s += text(4800, 1350, 34, `Draft: ${ctx.draft} not committed yet`, ' text-anchor="end" font-weight="bold"');
+    // Undo / Redo / Commit sit beside the heading. Commit also ends the turn.
+    const small = (id, x, w, label, on, tip) =>
+      `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><title>${tip}</title><rect x="${x}" y="1306" width="${w}" height="58" fill="#fff"/>` +
+      text(x + w / 2, 1347, 34, label, ' text-anchor="middle"') + `</g>`;
+    const n = k => k > 0 ? ` <tspan font-size="26" fill="#666">(${k})</tspan>` : '';
+    if (ctx.skippable) {
+      s += small('skip', 4450, 350, 'Skip turn', true, `${esc(cur.name)} is offline: pass their turn`);
+    } else {
+      s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
+      s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
+      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct, 'Lock in your actions and end your turn');
     }
-    const row = i => 1410 + i * 100;
+    const row = i => 1420 + i * 100;
     buttons(state, ctx, cur).forEach((b, i) => {
       const y = row(i);
       s += `<g class="btn${b.on ? '' : ' off'}" data-btn="${b.id}">` +
@@ -359,20 +368,6 @@ const UI = (function () {
         text(4770, y + 59, 40, b.cost, ' text-anchor="end"') +
         `</g>`;
     });
-    // Undo / Redo side by side, then Commit (which also ends the turn).
-    const half = (id, x, label, on) =>
-      `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="${x}" y="${row(4)}" width="585" height="90" fill="#fff"/>` +
-      text(x + 30, row(4) + 59, 44, label) + `</g>`;
-    s += half('undo', 3620, ctx.draft > 0 ? `Undo <tspan font-size="32" fill="#666">(${ctx.draft})</tspan>` : 'Undo', ctx.canAct && ctx.draft > 0);
-    s += half('redo', 4215, ctx.redo > 0 ? `Redo <tspan font-size="32" fill="#666">(${ctx.redo})</tspan>` : 'Redo', ctx.canAct && ctx.redo > 0);
-    if (ctx.skippable) {
-      s += `<g class="btn" data-btn="skip"><rect x="3620" y="${row(5)}" width="1180" height="90" fill="#fff"/>` +
-        text(3650, row(5) + 59, 40, `Skip ${esc(cur.name)}’s turn (offline)`) + `</g>`;
-    } else {
-      s += `<g class="btn${ctx.canAct ? '' : ' off'}" data-btn="commit"><rect x="3620" y="${row(5)}" width="1180" height="90" fill="#fff"/>` +
-        text(3650, row(5) + 59, 44, `<tspan font-weight="bold">Commit</tspan> <tspan font-size="32" fill="#666">locks in your actions and ends your turn</tspan>`) +
-        `</g>`;
-    }
     return s;
   }
 
