@@ -9,10 +9,10 @@ const UI = (function () {
 
   // Colours sampled from the original svg.
   const TANK = {
-    yellow: { body: '#ffd966', dark: '#f1c232', tag: '#ffd966', edge: '#f1c232' },
-    purple: { body: '#b08afe', dark: '#8e61eb', tag: '#8e61eb', edge: '#8e61eb' },
-    blue:   { body: '#cfe2f3', dark: '#a4c2f4', tag: '#cfe2f3', edge: '#6d9eeb' },
-    green:  { body: '#38761d', dark: '#6aa84f', tag: '#b6d7a8', edge: '#38761d' }
+    yellow: { body: '#ffd966', dark: '#f1c232', tag: '#ffd966', edge: '#ffb300' },
+    purple: { body: '#b08afe', dark: '#8e61eb', tag: '#8e61eb', edge: '#a23cff' },
+    blue:   { body: '#cfe2f3', dark: '#a4c2f4', tag: '#cfe2f3', edge: '#0091ff' },
+    green:  { body: '#38761d', dark: '#6aa84f', tag: '#b6d7a8', edge: '#1fd11f' }
   };
   const OUTLINE = 'stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -115,7 +115,7 @@ const UI = (function () {
     let s = '';
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        const fill = Rules.inGrey(x, y) ? '#f3f3f3' : '#fff';
+        const fill = Rules.inGrey(x, y) ? '#d9d9d9' : '#fff';
         s += `<rect class="cell" x="${BX + x * CELL}" y="${BY + y * CELL}" width="${CELL}" height="${CELL}" fill="${fill}"/>`;
       }
     }
@@ -145,11 +145,11 @@ const UI = (function () {
       `<g id="turns"></g>` +
       rulesMarkup() +
       boardMarkup() +
-      `<g id="hl"></g><g id="ranges"></g><g id="tanks"></g>` +
+      `<g id="fills"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g>` +
       `<g id="diagram"></g>` +
       `<g id="actions"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    for (const id of ['rounds', 'info', 'turns', 'hl', 'ranges', 'tanks', 'diagram', 'actions', 'hits']) {
+    for (const id of ['rounds', 'info', 'turns', 'fills', 'hl', 'ranges', 'tanks', 'diagram', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.hits.addEventListener('click', e => {
@@ -201,62 +201,92 @@ const UI = (function () {
     return s;
   }
 
+  // What can be clicked in the chosen mode. None of them uses a player colour, so they can't be
+  // mistaken for a player's range: small squares for Move, red rings for Shoot, black rings for Trade.
   function highlights(state, ctx, cur) {
-    const cells = new Map();     // 'x,y' -> { fill, go }
-    const set = (x, y, fill, go) => cells.set(x + ',' + y, { x, y, fill, go });
+    const go = new Set();        // 'x,y' of the clickable cells
+    let s = '';
+    const ring = (x, y, color, dash) =>
+      `<rect x="${BX + x * CELL + 7}" y="${BY + y * CELL + 7}" width="${CELL - 14}" height="${CELL - 14}" rx="14" ` +
+      `fill="none" stroke="${color}" stroke-width="10"${dash ? ' stroke-dasharray="14 12"' : ''}/>`;
     if (ctx.canAct && cur) {
       if (ctx.mode === 'move') {
-        for (const c of Rules.moveTargets(state, cur.id)) set(c.x, c.y, '#b6d7a8', true);
+        for (const c of Rules.moveTargets(state, cur.id)) {
+          go.add(c.x + ',' + c.y);
+          s += `<rect x="${cellCx(c.x) - 22}" y="${cellCy(c.y) - 22}" width="44" height="44" fill="#222" fill-opacity=".55"/>`;
+        }
       } else if (ctx.mode === 'shoot' || ctx.mode === 'trade') {
         const shoot = ctx.mode === 'shoot';
-        const area = shoot ? '#f4cccc' : '#fff2cc', strong = shoot ? '#e06666' : '#ffd966';
-        for (let y = 0; y < N; y++) {
-          for (let x = 0; x < N; x++) {
-            if (Rules.dist(cur, { x, y }) <= cur.range && !(x === cur.x && y === cur.y)) set(x, y, area, false);
-          }
-        }
         for (const t of Rules.inRange(state, cur.id)) {
-          if (shoot && state.shot.includes(t.id)) set(t.x, t.y, '#d9d9d9', false);
-          else set(t.x, t.y, strong, true);
+          if (shoot && state.shot.includes(t.id)) { s += ring(t.x, t.y, '#888', true); continue; }   // already shot this turn
+          go.add(t.x + ',' + t.y);
+          s += ring(t.x, t.y, shoot ? '#e00000' : '#000');
         }
       }
-    }
-    let s = '';
-    for (const c of cells.values()) {
-      s += `<rect x="${BX + c.x * CELL}" y="${BY + c.y * CELL}" width="${CELL}" height="${CELL}" fill="${c.fill}" fill-opacity=".85"/>`;
     }
     if (cur && cur.alive && state.phase === 'playing') {
       s += `<rect x="${BX + cur.x * CELL + 7}" y="${BY + cur.y * CELL + 7}" width="${CELL - 14}" height="${CELL - 14}" ` +
         `fill="none" stroke="#000" stroke-width="5" stroke-dasharray="18 12" rx="6"/>`;
     }
     layers.hl.innerHTML = s;
-    for (const r of layers.hits.children) {
-      r.classList.toggle('go', !!(cells.get(r.dataset.x + ',' + r.dataset.y) || {}).go);
-    }
+    for (const r of layers.hits.children) r.classList.toggle('go', go.has(r.dataset.x + ',' + r.dataset.y));
   }
 
-  // The edge of every living tank's range, drawn in that tank's colour. Lines sit on the grid lines
-  // (each player nudged a little further inside so equal ranges do not hide each other). Board borders
-  // are left alone.
+  // The edge of every living player's range, as a line in their bright colour, wide enough to cover the black grid line, drawn exactly on the grid
+  // lines. An edge that several players share is split into alternating dashes of their colours, so none
+  // hides another. Board borders are left alone.
   function rangesMarkup(state) {
-    let s = '';
-    state.players.forEach((p, k) => {
-      if (!p.alive) return;
+    const edges = new Map();              // "x1 y1 x2 y2" in grid-line numbers -> colours on that edge
+    const add = (x1, y1, x2, y2, color) => {
+      const key = `${x1} ${y1} ${x2} ${y2}`;
+      if (!edges.has(key)) edges.set(key, []);
+      edges.get(key).push(color);
+    };
+    for (const p of state.players) {
+      if (!p.alive) continue;
       const inside = (x, y) => Rules.inBounds(x, y) && Rules.dist(p, { x, y }) <= p.range;
-      const off = k * 5;
-      let d = '';
+      const color = TANK[p.color].edge;
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
           if (!inside(x, y)) continue;
-          const l = BX + x * CELL, t = BY + y * CELL, r = l + CELL, b = t + CELL;
-          if (y > 0 && !inside(x, y - 1)) d += `M${l} ${t + off}H${r}`;
-          if (y < N - 1 && !inside(x, y + 1)) d += `M${l} ${b - off}H${r}`;
-          if (x > 0 && !inside(x - 1, y)) d += `M${l + off} ${t}V${b}`;
-          if (x < N - 1 && !inside(x + 1, y)) d += `M${r - off} ${t}V${b}`;
+          if (y > 0 && !inside(x, y - 1)) add(x, y, x + 1, y, color);
+          if (y < N - 1 && !inside(x, y + 1)) add(x, y + 1, x + 1, y + 1, color);
+          if (x > 0 && !inside(x - 1, y)) add(x, y, x, y + 1, color);
+          if (x < N - 1 && !inside(x + 1, y)) add(x + 1, y, x + 1, y + 1, color);
         }
       }
-      if (d) s += `<path d="${d}" fill="none" stroke="${TANK[p.color].edge}" stroke-width="5" stroke-linecap="square" stroke-opacity=".9"/>`;
-    });
+    }
+
+    const solid = new Map(), dashed = new Map();   // colour -> path data
+    const put = (map, color, d) => map.set(color, (map.get(color) || '') + d);
+    for (const [key, colors] of edges) {
+      const [x1, y1, x2, y2] = key.split(' ').map(Number);
+      const ax = BX + x1 * CELL, ay = BY + y1 * CELL, dx = (x2 - x1) * CELL, dy = (y2 - y1) * CELL;
+      if (colors.length === 1) { put(solid, colors[0], `M${ax} ${ay}l${dx} ${dy}`); continue; }
+      const parts = colors.length * 3;
+      for (let k = 0; k < parts; k++) {
+        put(dashed, colors[k % colors.length], `M${ax + dx * k / parts} ${ay + dy * k / parts}l${dx / parts} ${dy / parts}`);
+      }
+    }
+    const paths = (map, cap) => [...map].map(([color, d]) =>
+      `<path d="${d}" fill="none" stroke="${color}" stroke-width="6.5" stroke-linecap="${cap}"/>`).join('');
+    return paths(solid, 'square') + paths(dashed, 'butt');
+  }
+
+  // Each living player's range, tinted lightly in their colour. See-through, so grid lines and the grey
+  // centre still show and overlapping ranges blend.
+  function rangeFillMarkup(state) {
+    let s = '';
+    for (const p of state.players) {
+      if (!p.alive) continue;
+      let d = '';
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (Rules.dist(p, { x, y }) <= p.range) d += `M${BX + x * CELL} ${BY + y * CELL}h${CELL}v${CELL}h${-CELL}z`;
+        }
+      }
+      s += `<path d="${d}" fill="${TANK[p.color].edge}" fill-opacity=".09"/>`;
+    }
     return s;
   }
 
@@ -332,9 +362,9 @@ const UI = (function () {
     } else if (ctx.canAct) {
       head = ctx.isLocal ? `${esc(cur.name)}’s turn` : 'Your turn';
       hint = over ? 'That wins the game. Commit to lock it in.'
-        : ctx.mode === 'move' ? 'Click a green square (up to 2 spaces).'
-        : ctx.mode === 'shoot' ? 'Click a red tank in range to shoot it.'
-        : ctx.mode === 'trade' ? 'Click a yellow tank in range to give it 1 AP.'
+        : ctx.mode === 'move' ? 'Click a marked square (up to 2 spaces).'
+        : ctx.mode === 'shoot' ? 'Click a tank with a red ring to shoot it.'
+        : ctx.mode === 'trade' ? 'Click a tank with a black ring to give it 1 AP.'
         : cur.ap < 1 ? 'No action points left. Undo, or Commit to end your turn.'
         : ctx.draft > 0 ? `Draft: ${ctx.draft} not committed yet. Nobody sees it until you commit.` : '';   // the header already says it is your turn
     } else {
@@ -406,6 +436,7 @@ const UI = (function () {
     layers.turns.innerHTML = turnsMarkup(state);
     layers.info.innerHTML = infoMarkup(state, ctx);
     highlights(state, ctx, cur);
+    layers.fills.innerHTML = rangeFillMarkup(state);
     layers.ranges.innerHTML = rangesMarkup(state);
     syncTanks(state);
     layers.diagram.innerHTML = diagramMarkup(state, viewer);
