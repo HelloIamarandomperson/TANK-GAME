@@ -9,10 +9,10 @@ const UI = (function () {
 
   // Colours sampled from the original svg.
   const TANK = {
-    yellow: { body: '#ffd966', dark: '#f1c232', tag: '#ffd966' },
-    purple: { body: '#b08afe', dark: '#8e61eb', tag: '#8e61eb' },
-    blue:   { body: '#cfe2f3', dark: '#a4c2f4', tag: '#cfe2f3' },
-    green:  { body: '#38761d', dark: '#6aa84f', tag: '#b6d7a8' }
+    yellow: { body: '#ffd966', dark: '#f1c232', tag: '#ffd966', edge: '#f1c232' },
+    purple: { body: '#b08afe', dark: '#8e61eb', tag: '#8e61eb', edge: '#8e61eb' },
+    blue:   { body: '#cfe2f3', dark: '#a4c2f4', tag: '#cfe2f3', edge: '#6d9eeb' },
+    green:  { body: '#38761d', dark: '#6aa84f', tag: '#b6d7a8', edge: '#38761d' }
   };
   const OUTLINE = 'stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -49,10 +49,20 @@ const UI = (function () {
       `<path d="${ART.star.d}" fill="#000"/></g>`;
   }
 
-  function explosionAt(cx, cy, scale) {
-    const e = ART.explosion;
-    return `<g transform="translate(${cx} ${cy}) scale(${scale}) translate(${-e.center[0]} ${-e.center[1]})">` +
-      `<path d="${e.d}" fill="url(#boomgrad)" ${OUTLINE}/></g>`;
+  // Action points are shown as that many stars (more stars = more AP), packed in
+  // slightly overlapping rows. Past the limit it falls back to one star plus a count.
+  function apStars(n, left, top, o) {
+    const k = Object.assign({ scale: 0.85, dx: 42, dy: 44, perRow: 5, maxRows: 3 }, o);
+    const w = 67.7 * k.scale, h = 64 * k.scale;
+    if (n <= 0) return '';
+    if (n > k.perRow * k.maxRows) {
+      return starAt(left + w / 2, top + h / 2, k.scale) + text(left + w + 12, top + h / 2 + 14, FONT, `× ${n}`);
+    }
+    let s = '';
+    for (let i = 0; i < n; i++) {
+      s += starAt(left + w / 2 + (i % k.perRow) * k.dx, top + h / 2 + Math.floor(i / k.perRow) * k.dy, k.scale);
+    }
+    return s;
   }
 
   // ---------- static layout ----------
@@ -126,8 +136,6 @@ const UI = (function () {
     svg = svgEl;
     handlers = h;
     svg.innerHTML =
-      `<defs><radialGradient id="boomgrad" gradientUnits="userSpaceOnUse" cx="${ART.explosion.center[0]}" cy="${ART.explosion.center[1]}" r="${ART.explosion.r}">` +
-      `<stop offset="0" stop-color="#fff6db" stop-opacity="0.9"/><stop offset="1" stop-color="#fad15c" stop-opacity="0.9"/></radialGradient></defs>` +
       `<rect x="0" y="0" width="4904" height="2060" fill="#fff"/>` +
       `<g id="rounds"></g>` +
       `<g id="info"></g>` +
@@ -137,11 +145,11 @@ const UI = (function () {
       `<g id="turns"></g>` +
       rulesMarkup() +
       boardMarkup() +
-      `<g id="hl"></g><g id="tanks"></g><g id="fx"></g>` +
+      `<g id="hl"></g><g id="ranges"></g><g id="tanks"></g>` +
       `<g id="diagram"></g>` +
       `<g id="actions"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    for (const id of ['rounds', 'info', 'turns', 'hl', 'tanks', 'fx', 'diagram', 'actions', 'hits']) {
+    for (const id of ['rounds', 'info', 'turns', 'hl', 'ranges', 'tanks', 'diagram', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.hits.addEventListener('click', e => {
@@ -174,17 +182,15 @@ const UI = (function () {
   }
 
   function turnsMarkup(state) {
-    const rank = Rules.ranking(state);
     let s = '';
     state.players.forEach((p, i) => {
       const y = 218 + i * 144, col = TANK[p.color];
       s += `<g${p.alive ? '' : ' opacity=".4"'}>` +
         `<rect x="705" y="${y}" width="150" height="48" fill="${col.tag}"/>` +
         `<text class="tagtxt" x="711" y="${y + 38}" font-size="${FONT}">${esc(p.name)}</text>` +
-        `<text class="rank" x="880" y="${y + 38}" font-size="${FONT}">${Rules.ordinal(rank.indexOf(p.id) + 1)}</text>` +
+        `<text class="rank" x="880" y="${y + 38}" font-size="${FONT}">${Rules.placement(state, p.id) ? Rules.ordinal(Rules.placement(state, p.id)) : ''}</text>` +
         text(708, y + 84, FONT, `HP = ${p.hp}  Range = ${p.range}`) +
-        starAt(1117, y + 24, 0.72) +
-        text(1155, y + 38, FONT, `× ${p.ap}`) +
+        apStars(p.ap, 1105, y + 3) +
         `</g>`;
     });
     if (state.phase === 'playing') {
@@ -227,6 +233,31 @@ const UI = (function () {
     for (const r of layers.hits.children) {
       r.classList.toggle('go', !!(cells.get(r.dataset.x + ',' + r.dataset.y) || {}).go);
     }
+  }
+
+  // The edge of every living tank's range, drawn in that tank's colour. Lines sit on the grid lines
+  // (each player nudged a little further inside so equal ranges do not hide each other). Board borders
+  // are left alone.
+  function rangesMarkup(state) {
+    let s = '';
+    state.players.forEach((p, k) => {
+      if (!p.alive) return;
+      const inside = (x, y) => Rules.inBounds(x, y) && Rules.dist(p, { x, y }) <= p.range;
+      const off = k * 5;
+      let d = '';
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          if (!inside(x, y)) continue;
+          const l = BX + x * CELL, t = BY + y * CELL, r = l + CELL, b = t + CELL;
+          if (y > 0 && !inside(x, y - 1)) d += `M${l} ${t + off}H${r}`;
+          if (y < N - 1 && !inside(x, y + 1)) d += `M${l} ${b - off}H${r}`;
+          if (x > 0 && !inside(x - 1, y)) d += `M${l + off} ${t}V${b}`;
+          if (x < N - 1 && !inside(x + 1, y)) d += `M${r - off} ${t}V${b}`;
+        }
+      }
+      if (d) s += `<path d="${d}" fill="none" stroke="${TANK[p.color].edge}" stroke-width="5" stroke-linecap="square" stroke-opacity=".9"/>`;
+    });
+    return s;
   }
 
   function syncTanks(state) {
@@ -278,6 +309,7 @@ const UI = (function () {
     return s;
   }
 
+  // ctx.draft = actions drafted this turn and not yet committed, ctx.redo = actions that can be redone.
   function buttons(state, ctx, cur) {
     const ap = cur ? cur.ap : 0;
     const act = ctx.canAct && cur && state.phase === 'playing';
@@ -287,24 +319,24 @@ const UI = (function () {
       { id: 'move', label: 'Move', note: 'up to 2 spaces', cost: '1 AP', on: act && ap > 0 },
       { id: 'shoot', label: 'Shoot', note: 'a tank in range, -1 HP', cost: '1 AP', on: canShoot },
       { id: 'trade', label: 'Trade', note: 'give a tank in range +1 AP', cost: '1 AP', on: canTrade },
-      { id: 'range', label: 'Increase range', note: '+1 space', cost: '1 AP', on: act && ap > 0 },
-      { id: 'end', label: 'End turn', note: 'keeps unused AP', cost: '', on: act }
+      { id: 'range', label: 'Increase range', note: '+1 space', cost: '1 AP', on: act && ap > 0 }
     ].map(b => Object.assign(b, { sel: ctx.mode === b.id }));
   }
 
   function actionsMarkup(state, ctx, cur) {
     const over = state.phase === 'over';
     let head, hint;
-    if (over) {
+    if (over && !ctx.canAct) {
       head = `${esc(Rules.byId(state, state.winner).name)} wins!`;
       hint = 'Game over.';
     } else if (ctx.canAct) {
       head = ctx.isLocal ? `${esc(cur.name)}’s turn` : 'Your turn';
-      hint = ctx.mode === 'move' ? 'Click a green square (up to 2 spaces).'
+      hint = over ? 'That wins the game. Commit to lock it in.'
+        : ctx.mode === 'move' ? 'Click a green square (up to 2 spaces).'
         : ctx.mode === 'shoot' ? 'Click a red tank in range to shoot it.'
         : ctx.mode === 'trade' ? 'Click a yellow tank in range to give it 1 AP.'
-        : cur.ap < 1 ? 'No action points left. End your turn.'
-        : 'Choose an action.';
+        : cur.ap < 1 ? 'No action points left. Undo, or Commit to end your turn.'
+        : '';                                   // the header already says it is your turn
     } else {
       head = `${esc(cur.name)}’s turn`;
       hint = ctx.spectator ? 'You are watching this game.' : 'Waiting…';
@@ -312,21 +344,34 @@ const UI = (function () {
     if (ctx.offline) hint = 'Connection lost. Reconnecting…';
     else if (ctx.message) hint = ctx.message;
 
-    let s = `<rect class="panel" x="3590" y="1290" width="1240" height="700"/>` +
+    let s = `<rect class="panel" x="3590" y="1290" width="1240" height="720"/>` +
       text(3630, 1350, 48, head, ' font-weight="bold"') +
-      starAt(4575, 1331, 0.8) + text(4620, 1348, 44, `× ${cur ? cur.ap : 0}`) +
       text(3630, 1396, 36, esc(hint));
+    if (ctx.canAct && ctx.draft > 0) {
+      s += text(4800, 1350, 34, `Draft: ${ctx.draft} not committed yet`, ' text-anchor="end" font-weight="bold"');
+    }
+    const row = i => 1410 + i * 100;
     buttons(state, ctx, cur).forEach((b, i) => {
-      const y = 1415 + i * 110;
+      const y = row(i);
       s += `<g class="btn${b.on ? '' : ' off'}" data-btn="${b.id}">` +
-        `<rect x="3620" y="${y}" width="1180" height="100" fill="${b.sel ? '#ffff00' : '#fff'}"/>` +
-        text(3650, y + 64, 44, `${b.label} <tspan font-size="32" fill="#666">${b.note}</tspan>`) +
-        text(4770, y + 64, 40, b.cost, ' text-anchor="end"') +
+        `<rect x="3620" y="${y}" width="1180" height="90" fill="${b.sel ? '#ffff00' : '#fff'}"/>` +
+        text(3650, y + 59, 44, `${b.label} <tspan font-size="32" fill="#666">${b.note}</tspan>`) +
+        text(4770, y + 59, 40, b.cost, ' text-anchor="end"') +
         `</g>`;
     });
+    // Undo / Redo side by side, then Commit (which also ends the turn).
+    const half = (id, x, label, on) =>
+      `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="${x}" y="${row(4)}" width="585" height="90" fill="#fff"/>` +
+      text(x + 30, row(4) + 59, 44, label) + `</g>`;
+    s += half('undo', 3620, ctx.draft > 0 ? `Undo <tspan font-size="32" fill="#666">(${ctx.draft})</tspan>` : 'Undo', ctx.canAct && ctx.draft > 0);
+    s += half('redo', 4215, ctx.redo > 0 ? `Redo <tspan font-size="32" fill="#666">(${ctx.redo})</tspan>` : 'Redo', ctx.canAct && ctx.redo > 0);
     if (ctx.skippable) {
-      s += `<g class="btn" data-btn="skip"><rect x="3620" y="1855" width="1180" height="100" fill="#fff"/>` +
-        text(3650, 1919, 36, `Skip ${esc(cur.name)}’s turn (disconnected)`) + `</g>`;
+      s += `<g class="btn" data-btn="skip"><rect x="3620" y="${row(5)}" width="1180" height="90" fill="#fff"/>` +
+        text(3650, row(5) + 59, 40, `Skip ${esc(cur.name)}’s turn (offline)`) + `</g>`;
+    } else {
+      s += `<g class="btn${ctx.canAct ? '' : ' off'}" data-btn="commit"><rect x="3620" y="${row(5)}" width="1180" height="90" fill="#fff"/>` +
+        text(3650, row(5) + 59, 44, `<tspan font-weight="bold">Commit</tspan> <tspan font-size="32" fill="#666">locks in your actions and ends your turn</tspan>`) +
+        `</g>`;
     }
     return s;
   }
@@ -358,7 +403,6 @@ const UI = (function () {
       gameKey = key;
       for (const rec of tankEls.values()) rec.g.remove();
       tankEls.clear();
-      layers.fx.innerHTML = '';
     }
     const cur = state.players[state.turn];
     const viewer = state.players.find(p => p.id === ctx.myId) || cur;
@@ -367,6 +411,7 @@ const UI = (function () {
     layers.turns.innerHTML = turnsMarkup(state);
     layers.info.innerHTML = infoMarkup(state, ctx);
     highlights(state, ctx, cur);
+    layers.ranges.innerHTML = rangesMarkup(state);
     syncTanks(state);
     layers.diagram.innerHTML = diagramMarkup(state, viewer);
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);
@@ -374,20 +419,5 @@ const UI = (function () {
     fitTags(layers.info);
   }
 
-  // One-shot effects: explosion on a hit, star when action points are traded.
-  function fx(events) {
-    for (const e of events || []) {
-      let markup = null, ms = 900;
-      if (e.t === 'shoot') markup = `<g class="boom">${explosionAt(0, 0, e.killed ? 1.0 : 0.62)}</g>`;
-      else if (e.t === 'trade') markup = `<g class="pop">${starAt(0, 0, 1.5)}</g>`;
-      if (!markup) continue;
-      const g = document.createElementNS(NS, 'g');
-      g.setAttribute('transform', `translate(${cellCx(e.x)} ${cellCy(e.y)})`);
-      g.innerHTML = markup;
-      layers.fx.appendChild(g);
-      setTimeout(() => g.remove(), ms);
-    }
-  }
-
-  return { init, render, fx, tankChip, TANK };
+  return { init, render, tankChip, TANK };
 })();

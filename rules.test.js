@@ -15,14 +15,37 @@ const act = (s, by, type, extra) => {
 };
 const place = (s, id, x, y) => { const p = R.byId(s, id); p.x = x; p.y = y; };
 
-test('setup: 3 hp, range 2, first player has 1 AP, 4 distinct corners', () => {
+test('setup: 3 hp, range 2, first player has 1 AP, tanks on the 4 corners clockwise from top-left', () => {
   const s = R.createGame(roster(4), 1);
   assert.equal(s.players.length, 4);
   for (const p of s.players) { assert.equal(p.hp, 3); assert.equal(p.range, 2); assert.ok(p.alive); }
   assert.equal(s.players[0].ap, 1);
   assert.equal(s.players[1].ap, 0);
   assert.equal(s.round, 1);
-  assert.equal(new Set(s.players.map(p => p.x + ',' + p.y)).size, 4);
+  assert.deepEqual(s.players.map(p => [p.x, p.y]), [[0, 0], [12, 0], [12, 12], [0, 12]]);
+});
+
+test('players keep the colour they chose; corners follow turn order, not colour', () => {
+  const s = R.createGame([{ id: 'x', name: 'X', color: 'green' }, { id: 'y', name: 'Y', color: 'yellow' }], 1);
+  assert.deepEqual(s.players.map(p => p.color), ['green', 'yellow']);
+  assert.deepEqual(s.players.map(p => [p.x, p.y]), [[0, 0], [12, 0]]);
+});
+
+test('the gun only turns when shooting: moving and trading leave it alone', () => {
+  let s = R.createGame(roster(2), 1);
+  const start = R.byId(s, 'idA').facing;                  // aimed at the board centre
+  assert.equal(start, -45);
+  R.byId(s, 'idA').ap = 5; R.byId(s, 'idA').range = 4;
+  place(s, 'idA', 5, 5); place(s, 'idB', 5, 7);           // B is straight down from A
+  s = act(s, 'idA', 'move', { to: { x: 6, y: 5 } });
+  assert.equal(R.byId(s, 'idA').facing, start);           // moved right, gun unchanged
+  s = act(s, 'idA', 'trade', { target: 'idB' });
+  assert.equal(R.byId(s, 'idA').facing, start);           // traded, gun unchanged
+  s = act(s, 'idA', 'shoot', { target: 'idB' });          // B is at (5,7), A at (6,5): down-left
+  assert.equal(R.byId(s, 'idA').facing, Math.round(Math.atan2(1, 2) * 180 / Math.PI));
+  const aimed = R.byId(s, 'idA').facing;
+  s = act(s, 'idA', 'move', { to: { x: 7, y: 5 } });
+  assert.equal(R.byId(s, 'idA').facing, aimed);           // still pointing at what it shot
 });
 
 test('needs at least 2 players', () => {
@@ -35,7 +58,8 @@ test('grey zone is the centre 3x3', () => {
 });
 
 test('move: 1 or 2 orthogonal steps, costs one AP, stays on board', () => {
-  const s = R.createGame(roster(2), 1);          // A at (1,1)
+  const s = R.createGame(roster(2), 1);
+  place(s, 'idA', 1, 1);
   const t = R.moveTargets(s, 'idA');
   assert.equal(t.length, 10);                    // corner-ish: 4 at one step, 6 at two
   assert.ok(!t.some(c => c.x === 2 && c.y === 2 && c.steps !== 2));
@@ -49,6 +73,7 @@ test('move: 1 or 2 orthogonal steps, costs one AP, stays on board', () => {
 
 test('move: cannot end on or path through another tank', () => {
   const s = R.createGame(roster(2), 1);
+  place(s, 'idA', 1, 1);
   place(s, 'idB', 2, 1);
   const cells = R.moveTargets(s, 'idA').map(c => c.x + ',' + c.y);
   assert.ok(!cells.includes('2,1'));
@@ -103,6 +128,7 @@ test('shoot restriction resets on the next turn of the same player', () => {
   let s = R.createGame(roster(2), 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   s = act(s, 'idA', 'shoot', { target: 'idB' });
+  assert.equal(R.apply(s, { by: 'idA', type: 'shoot', target: 'idB' }).ok, false);
   s = act(s, 'idA', 'end'); s = act(s, 'idB', 'end');
   s = act(s, 'idA', 'shoot', { target: 'idB' });
   assert.equal(R.byId(s, 'idB').hp, 1);
@@ -110,9 +136,10 @@ test('shoot restriction resets on the next turn of the same player', () => {
 
 test('trade: gives the other tank one AP, costs the trader one AP', () => {
   let s = R.createGame(roster(2), 1);
+  R.byId(s, 'idA').ap = 2;
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   s = act(s, 'idA', 'trade', { target: 'idB' });
-  assert.equal(R.byId(s, 'idA').ap, 0);
+  assert.equal(R.byId(s, 'idA').ap, 1);
   assert.equal(R.byId(s, 'idB').ap, 1);
   assert.equal(R.byId(s, 'idB').hp, 3);
 });
@@ -160,13 +187,84 @@ test('cannot shoot a dead tank', () => {
   assert.equal(R.apply(s, { by: 'idA', type: 'shoot', target: 'idB' }).ok, false);
 });
 
-test('ranking: alive by hp/range, dead by who lasted longest', () => {
+test('placement: destroyed tanks place by how long they lasted, living tanks are unranked', () => {
   const s = R.createGame(roster(4), 1);
-  R.byId(s, 'idA').hp = 2; R.byId(s, 'idA').range = 6;
-  R.byId(s, 'idB').hp = 1; R.byId(s, 'idB').range = 6;
-  Object.assign(R.byId(s, 'idC'), { alive: false, hp: 0, diedAt: 2 });
+  assert.deepEqual(s.players.map(p => R.placement(s, p.id)), [null, null, null, null]);   // nobody ranked yet
   Object.assign(R.byId(s, 'idD'), { alive: false, hp: 0, diedAt: 1 });
-  assert.deepEqual(R.ranking(s), ['idA', 'idB', 'idC', 'idD']);
+  Object.assign(R.byId(s, 'idC'), { alive: false, hp: 0, diedAt: 2 });
+  assert.deepEqual(s.players.map(p => R.placement(s, p.id)), [null, null, 3, 4]);
+  Object.assign(R.byId(s, 'idB'), { alive: false, hp: 0, diedAt: 3 });
+  assert.equal(R.placement(s, 'idB'), 2);
+  assert.equal(R.placement(s, 'idA'), null);       // still playing: not ranked
+  s.phase = 'over'; s.winner = 'idA';
+  assert.equal(R.placement(s, 'idA'), 1);
+});
+
+test('placement works with fewer players', () => {
+  const s = R.createGame(roster(2), 1);
+  Object.assign(R.byId(s, 'idB'), { alive: false, hp: 0, diedAt: 1 });
+  assert.equal(R.placement(s, 'idB'), 2);
+});
+
+test('spending the last AP does not end the turn by itself (the turn is ended by committing)', () => {
+  let s = R.createGame(roster(2), 1);
+  place(s, 'idA', 1, 1);
+  s = act(s, 'idA', 'move', { to: { x: 2, y: 1 } });
+  assert.equal(R.byId(s, 'idA').ap, 0);
+  assert.equal(s.turn, 0);
+});
+
+test('preview: stacks actions with the usual checks and never passes the turn', () => {
+  const s = R.createGame(roster(2), 1);
+  R.byId(s, 'idA').ap = 2; place(s, 'idA', 1, 1);
+  const acts = [{ by: 'idA', type: 'move', to: { x: 2, y: 1 } }, { by: 'idA', type: 'range' }];
+  const r = R.preview(s, acts);
+  assert.ok(r.ok);
+  assert.equal(r.state.turn, 0);
+  assert.equal(R.byId(r.state, 'idA').ap, 0);          // out of AP, still A's turn so A can undo
+  assert.equal(R.byId(r.state, 'idA').range, 3);
+  assert.equal(R.byId(s, 'idA').ap, 2);                // the committed state is untouched
+  assert.equal(R.preview(s, acts.concat([{ by: 'idA', type: 'range' }])).ok, false);   // no AP for a third
+  assert.deepEqual(R.preview(s, []).state, s);         // empty draft = the committed state
+});
+
+test('commit (applyTurn): one snapshot, all actions applied, then the turn passes', () => {
+  const s = R.createGame(roster(3), 5);
+  R.byId(s, 'idA').ap = 2; place(s, 'idA', 1, 1);
+  const r = R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 2, y: 1 } }, { by: 'idA', type: 'range' }]);
+  assert.ok(r.ok);
+  const n = r.state;
+  assert.equal(n.seq, s.seq + 1);                      // exactly one step ahead, however many actions
+  assert.deepEqual([R.byId(n, 'idA').x, R.byId(n, 'idA').y, R.byId(n, 'idA').range, R.byId(n, 'idA').ap], [2, 1, 3, 0]);
+  assert.equal(n.turn, 1);
+  assert.equal(R.byId(n, 'idB').ap, 1);                // next player's start-of-turn AP
+  assert.deepEqual(n.ev.map(e => e.t), ['move', 'range', 'turn']);
+});
+
+test('commit with nothing drafted just passes the turn and keeps AP', () => {
+  const s = R.createGame(roster(2), 1);
+  const n = R.applyTurn(s, []).state;
+  assert.equal(n.turn, 1);
+  assert.equal(R.byId(n, 'idA').ap, 1);
+});
+
+test('commit rejects a bad draft and the winning shot does not pass the turn', () => {
+  const s = R.createGame(roster(2), 1);
+  assert.equal(R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 9, y: 9 } }]).ok, false);
+  place(s, 'idA', 5, 5); place(s, 'idB', 5, 6); R.byId(s, 'idB').hp = 1;
+  const r = R.applyTurn(s, [{ by: 'idA', type: 'shoot', target: 'idB' }]);
+  assert.equal(r.state.phase, 'over');
+  assert.equal(r.state.turn, 0);
+  assert.equal(r.state.winner, 'idA');
+});
+
+test('the shot that wins the game does not pass the turn on', () => {
+  let s = R.createGame(roster(2), 1);
+  place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
+  R.byId(s, 'idB').hp = 1;
+  s = act(s, 'idA', 'shoot', { target: 'idB' });       // A's last AP
+  assert.equal(s.phase, 'over');
+  assert.equal(s.turn, 0);
 });
 
 test('newer(): later game wins, then higher seq', () => {

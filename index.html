@@ -8,10 +8,13 @@
     html, body { margin: 0; height: 100%; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; }
 
     /* ---- lobby + dialogs (plain white boxes with a thin black outline, like the board panels) ---- */
-    #lobby, #over { align-items: center; justify-content: center; height: 100%; }
+    #lobby, .overlay { align-items: center; justify-content: center; height: 100%; }
     #lobby { display: flex; }
-    #over { position: fixed; inset: 0; display: flex; background: rgba(255, 255, 255, .8); }
-    #over[hidden], [hidden] { display: none !important; }
+    .overlay { position: fixed; inset: 0; display: flex; background: rgba(255, 255, 255, .8); }
+    [hidden] { display: none !important; }
+    #claimList button { display: flex; align-items: center; gap: 12px; width: 100%; margin: 6px 0; text-align: left; }
+    #claimList .tag { padding: 2px 8px; }
+    #claimList em { color: #666; font-size: 15px; margin-left: auto; }
     .box { width: min(560px, 92vw); box-sizing: border-box; border: 1px solid #000; background: #fff; padding: 28px 32px; }
     .box h1, .box h2 { margin: 0 0 8px; }
     .box p { margin: 10px 0; }
@@ -21,6 +24,11 @@
     button { font: inherit; font-size: 18px; padding: 8px 16px; border: 1px solid #000; background: #fff; cursor: pointer; }
     button:hover:not(:disabled) { background: #ffff00; }
     button:disabled { color: #999; border-color: #999; cursor: default; }
+    .picks { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
+    .picks button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 100px; padding: 8px 10px; font-size: 15px; }
+    .picks button.sel { background: #ffff00; }
+    .picks button:disabled { color: #666; border-color: #bbb; }
+    .picks button:disabled svg { opacity: .35; }
     #roster { list-style: none; padding: 0; margin: 16px 0; }
     #roster li { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 20px; }
     #roster .tag { padding: 2px 8px; }
@@ -45,11 +53,6 @@
     .hit.go:hover { fill-opacity: .12; }
     .tank { transition: transform .35s ease; }
     .barrel { transition: transform .3s ease; }
-    #fx { pointer-events: none; }
-    .boom { animation: boom .9s ease-out forwards; transform-box: fill-box; transform-origin: center; }
-    @keyframes boom { 0% { transform: scale(.3); opacity: 0; } 20% { opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }
-    .pop { animation: pop .9s ease-out forwards; transform-box: fill-box; transform-origin: center; }
-    @keyframes pop { 0% { transform: scale(.2); opacity: 0; } 30% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1) translateY(-40px); opacity: 0; } }
   </style>
 </head>
 <body>
@@ -59,6 +62,10 @@
       <p>Room <b id="lobbyRoom"></b></p>
 
       <div id="stepName">
+        <div id="keyStep" hidden>
+          <p><label for="keyInput">Ably key</label> <span class="hint">(ask whoever sent you the game; it is remembered in this browser)</span></p>
+          <div class="row"><input id="keyInput" type="password" autocomplete="off" placeholder="Paste the key"></div>
+        </div>
         <p><label for="nameInput">Your name</label></p>
         <div class="row">
           <input id="nameInput" maxlength="10" autocomplete="off" placeholder="Name">
@@ -72,6 +79,9 @@
           <input id="inviteUrl" readonly>
           <button id="copyBtn">Copy</button>
         </div>
+        <p id="pickLabel">Choose your tank:</p>
+        <div id="pickList" class="picks"></div>
+        <p><button id="copyKeyBtn" hidden>Copy link that includes the key</button></p>
         <ul id="roster"></ul>
         <button id="startBtn" disabled>Start game</button>
         <p id="lobbyHint" class="hint"></p>
@@ -83,7 +93,16 @@
 
   <svg id="stage" viewBox="0 0 4904 2060" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
 
-  <div id="over" hidden>
+  <div id="claim" class="overlay" hidden>
+    <div class="box">
+      <h2>Which player are you?</h2>
+      <p>This game is already in progress. Pick your tank to carry on, or just watch.</p>
+      <div id="claimList"></div>
+      <p><button id="watchBtn">Just watch</button></p>
+    </div>
+  </div>
+
+  <div id="over" class="overlay" hidden>
     <div class="box">
       <h2 id="overTitle"></h2>
       <p id="overSub">Last tank standing.</p>

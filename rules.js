@@ -9,12 +9,13 @@
   const BOARD = 13;            // 13 x 13 grid
   const MAX_HP = 3;
   const START_RANGE = 2;
-  const MOVE_STEPS = 2;        // one move action = up to two adjacent steps
+  const MOVE_STEPS = 2;        // one move action = one or two adjacent steps
   const GREY_MIN = 5;          // grey zone = centre 3x3 (columns/rows 5..7)
   const GREY_MAX = 7;
   const COLORS = ['yellow', 'purple', 'blue', 'green'];
-  // Spawn cells by seat. Seats 0 and 1 are opposite corners so a 2-player game is fair.
-  const SPAWNS = [[1, 1], [11, 11], [11, 1], [1, 11]];
+  // Spawn cells by turn order: the four corner squares, clockwise from the top-left.
+  // (A tank's colour is the player's own choice and has no effect on where it starts.)
+  const SPAWNS = [[0, 0], [12, 0], [12, 12], [0, 12]];
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];   // adjacent = orthogonal
 
   const NO_AP = 'You have no action points left.';
@@ -28,6 +29,7 @@
   const fail = error => ({ ok: false, error });
 
   // Turret angle in degrees for the tank art (0 = barrel pointing down the screen).
+  // A gun starts aimed at the centre of the board, and only shooting turns it.
   function facingTo(dx, dy) {
     return Math.round(Math.atan2(-dx, dy) * 180 / Math.PI);
   }
@@ -37,7 +39,7 @@
     const players = roster.slice(0, 4).map((r, i) => {
       const [x, y] = SPAWNS[i];
       return {
-        id: r.id, name: r.name, color: COLORS[i],
+        id: r.id, name: r.name, color: r.color || COLORS[i],
         x, y, hp: MAX_HP, range: START_RANGE, ap: 0,
         alive: true, diedAt: 0, facing: facingTo(6 - x, 6 - y)
       };
@@ -122,8 +124,7 @@
       const to = action.to || {};
       const t = moveTargets(n, me.id).find(c => c.x === to.x && c.y === to.y);
       if (!t) return fail('You cannot move there.');
-      me.ap--;
-      me.facing = facingTo(t.x - t.px, t.y - t.py);
+      me.ap--;                                // moving never turns the gun
       ev.push({ t: 'move', id: me.id, from: { x: me.x, y: me.y }, to: { x: t.x, y: t.y } });
       me.x = t.x; me.y = t.y;
     } else if (action.type === 'shoot' || action.type === 'trade') {
@@ -132,13 +133,13 @@
       if (!t || t.id === me.id || !t.alive) return fail('Pick another living tank.');
       if (dist(me, t) > me.range) return fail('That tank is out of range.');
       me.ap--;
-      me.facing = facingTo(t.x - me.x, t.y - me.y);
       if (action.type === 'trade') {
         t.ap++;
         ev.push({ t: 'trade', from: me.id, to: t.id, x: t.x, y: t.y });
       } else {
         if (n.shot.includes(t.id)) return fail('You already shot that tank this turn.');
         n.shot.push(t.id);
+        me.facing = facingTo(t.x - me.x, t.y - me.y);   // the gun points at what it last shot
         t.hp--;
         const killed = t.hp <= 0;
         ev.push({ t: 'shoot', from: me.id, to: t.id, x: t.x, y: t.y, hp: t.hp, killed });
@@ -169,13 +170,48 @@
     return { ok: true, state: n, events: ev };
   }
 
-  // Leaderboard order: living tanks by HP, then range, then AP; dead tanks by who lasted longest.
-  function ranking(s) {
-    const seat = id => s.players.findIndex(p => p.id === id);
-    const alive = s.players.filter(p => p.alive).sort((a, b) =>
-      b.hp - a.hp || b.range - a.range || b.ap - a.ap || seat(a.id) - seat(b.id));
-    const dead = s.players.filter(p => !p.alive).sort((a, b) => b.diedAt - a.diedAt);
-    return alive.concat(dead).map(p => p.id);
+  // A turn is drafted, not played action by action. preview() shows the turn so far with the same
+  // checks as apply() but never passes the turn, so a player can undo and redo freely.
+  function preview(base, actions) {
+    let s = base;
+    for (const a of actions) {
+      const r = apply(s, a);
+      if (!r.ok) return r;
+      s = r.state;
+    }
+    return { ok: true, state: s };
+  }
+
+  // Commit: replay the drafted actions, then pass the turn (unless the game just ended).
+  // The result is a single snapshot, seq + 1 from where the turn began, carrying every event of the turn.
+  function applyTurn(base, actions) {
+    const events = [];
+    let s = base;
+    for (const a of actions) {
+      const r = apply(s, a);
+      if (!r.ok) return r;
+      s = r.state;
+      events.push(...r.events);
+    }
+    if (s.phase === 'playing') {
+      const r = apply(s, { by: base.players[base.turn].id, type: 'end' });
+      s = r.state;
+      events.push(...r.events);
+    }
+    const out = clone(s);
+    out.seq = base.seq + 1;
+    out.ev = events;
+    return { ok: true, state: out, events };
+  }
+
+  // Final placement, or null while a tank has no placement yet. Living tanks are not ranked.
+  // Destroyed tanks place by how long they lasted (first out is last); the winner is 1st once the game ends.
+  function placement(s, id) {
+    const p = byId(s, id);
+    if (!p) return null;
+    if (!p.alive) return s.players.length - p.diedAt + 1;
+    if (s.phase === 'over' && s.winner === id) return 1;
+    return null;
   }
 
   function ordinal(n) {
@@ -191,6 +227,6 @@
 
   return {
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
-    dist, inGrey, inBounds, createGame, apply, moveTargets, inRange, ranking, ordinal, newer, byId
+    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId
   };
 });

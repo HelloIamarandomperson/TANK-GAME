@@ -16,22 +16,30 @@ Extra things:
 - `index.html?local` plays all four tanks hot-seat on one screen, with no network.
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
-- If the player whose turn it is disconnects, everyone else gets a **Skip** button.
+- If the player whose turn it is is offline, everyone else gets a **Skip** button (it asks you to confirm).
+- Games can run for days or weeks, see "Playing over days or weeks" below.
 
 ## Rules as implemented
 
-Board is 13 x 13. Each tank starts with 3 HP, a shooting range of 2 and 0 AP.
+Board is 13 x 13. Each tank starts with 3 HP, a shooting range of 2 and 0 AP. Tanks start on the four
+corner squares, clockwise from the top-left (seat 1 top-left, seat 2 top-right, seat 3 bottom-right, seat 4 bottom-left).
 
 - Turn order is the list order in the "Available Turns" panel. The arrow marks whose turn it is.
 - At the start of your turn you gain **1 AP**, or **2 AP** if your tank is standing in the grey centre 3 x 3.
-- Each action costs **1 AP**, and you may do as many as you can afford before you press **End turn**. Unused AP is kept.
-  - **Move**: up to two steps to adjacent (up/down/left/right) squares. You cannot enter or pass through another tank.
+  AP is shown as stars: one star per action point.
+- Each action costs **1 AP**. Your turn is a **draft** until you press **Commit**: you can try actions,
+  **Undo** and **Redo** them (also Ctrl+Z / Ctrl+Y) and change your mind. Nobody else sees the draft.
+  **Commit** locks the whole turn in and passes it to the next player. Committing with no actions is a pass,
+  and unused AP is kept. The turn never ends by itself, even at 0 AP, so you can still undo. Closing the page
+  with an uncommitted draft throws the draft away.
+  - **Move**: one step, or two steps, to adjacent (up/down/left/right) squares, so "left then up" works. You cannot enter or pass through another tank.
   - **Shoot**: a tank within range loses 1 HP. You can shoot each tank only once per turn.
   - **Trade**: a tank within range gains 1 AP.
   - **Increase range**: +1 shooting range.
 - Range is counted in steps (so it is a diamond, see the "Range" diagram), not as a square.
-- A tank at 0 HP is out. The last tank standing wins. No take-backs.
-- Leaderboard order (1st, 2nd, ...): living tanks by HP, then range, then AP; destroyed tanks by who lasted longest.
+- A tank at 0 HP is out. The last tank standing wins. Once committed, a turn cannot be taken back.
+- Placements (1st, 2nd, ...) only appear once tanks are eliminated: the first tank out is last, and so on.
+  Living tanks are not ranked; the winner shows 1st when the game ends.
 
 ## Files
 
@@ -41,22 +49,63 @@ Board is 13 x 13. Each tank starts with 3 HP, a shooting range of 2 and 0 AP.
 | `rules.js` | Rules engine (pure functions, no DOM or network) |
 | `rules.test.js` | Rules unit tests: `node rules.test.js` |
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
-| `art.js` | Tank, explosion, star and arrow path data copied from `Copy of Tank Map.svg` |
+| `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` |
 | `game.js` | Lobby, Ably sync and input handling |
 | `ably.min.js` | Ably browser SDK (`@ably/pubsub-device`), vendored |
 | `config.js` | Your Ably key (git-ignored, see `config.example.js`) |
 
+## Playing over days or weeks
+
+Take your turn whenever you like; nobody has to be online together. Ably keeps the newest game state for
+you, and anyone opening the room link later gets the game back. A returning player is put back in their
+seat automatically if they type the same name they used before, otherwise a "Which player are you?" box
+lets them pick their tank (or just watch).
+
+**One-time setup in the Ably dashboard** (without it the game still works, but only while someone is
+online or for a couple of minutes afterwards):
+
+1. Open your app in the Ably dashboard, then **Settings** and **Channel rules**.
+2. Add a rule with the match expression `tank:*` and tick **Persist last message**. Save.
+   (It must be `tank:*`, not just `tank`: a plain `tank` rule only matches a channel named exactly `tank`, not `tank:ROOM`.)
+
+(The game's channels are named `tank:ROOM` and `tank-live:ROOM`.)
+3. Under the plan's persistence settings, set **Persist last** to the longest duration (up to 365 days, available
+   on every plan including free). Leave **Persist all** off: the game does not need it.
+
+The game only ever relies on the *last* message. Every committed turn publishes the complete game state (board,
+tanks, HP, range, AP, whose turn, who has already been shot this turn, seats, colours, game number), so a
+player returning after any gap, even long after "Persist all" history has expired, gets everything needed to
+carry on. Only the small on-screen event log is lost, since it is rebuilt from new turns.
+
 ## How the networking works
 
 After each action, the player whose turn it is applies it locally with `rules.js` and publishes the
-full new game state on the room's Ably channel. Everyone else adopts the newest snapshot. A client that
-joins or refreshes asks for the state and whoever has it replies.
+full new game state. Everyone else adopts the newest snapshot. There are two Ably channels per room:
+
+- `tank:ROOM` carries only game states. With the rule above, Ably stores the newest one, and every page
+  attaches with `rewind=1` to receive it.
+- `tank-live:ROOM` carries who is online (presence) and "sync" requests. Nothing on it is stored. While
+  someone is online they also answer a joining page with their copy of the game.
 
 Players are not authenticated: the clients are trusted, which is fine for a test but not for a
 competitive game.
 
-## Deploying
+## Deploying (GitHub Pages)
 
-Any static host works (GitHub Pages, Netlify, Cloudflare Pages). `config.js` is not committed, so add it
-on the host. The key is visible to anyone who opens the page, so restrict it in the Ably dashboard to
-publish, subscribe and presence on `tank-room-*` channels.
+The repo has no key in it (`config.js` is git-ignored), so the hosted site asks for one.
+
+1. Push to GitHub, then **Settings, Pages**: source "Deploy from a branch", branch `main`, folder `/ (root)`.
+   Free GitHub accounts need a public repository for Pages. The site is at
+   `https://<your-user>.github.io/<repo>/`.
+2. The first time anyone opens the site, the lobby asks for the Ably key. They paste it once and the browser
+   remembers it (a wrong key is dropped and they are asked again).
+3. To share the key without anyone pasting it, join a room yourself and press **Copy link that includes the
+   key**. A link ending in `#key=...` saves the key in that browser and then removes it from the address bar.
+   The part after `#` is never sent to a server. Only send this link to people you trust. The normal
+   **Copy invite link** never contains the key.
+
+Locally, keep your key in `config.js` (copy `config.example.js`); it is only used on your machine.
+
+The key is readable by anyone who has it, so restrict it in the Ably dashboard to publish, subscribe and
+presence on the `tank:*` and `tank-live:*` channels, and rotate it if it leaks. Netlify or Cloudflare Pages
+work the same way.
