@@ -46,7 +46,7 @@
     });
     const s = {
       startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
-      round: 1, turn: 0, players, shot: [], deaths: 0, winner: null, ev: []
+      round: 1, turn: 0, players, shot: [], deaths: 0, winner: null, ev: [], history: []
     };
     startTurn(s);
     return s;
@@ -109,7 +109,46 @@
     return s.players.filter(p => p.alive && p.id !== id && dist(me, p) <= me.range);
   }
 
-  // action: { by, type: 'move'|'shoot'|'trade'|'range'|'end', to?, target? }
+  // The log of the whole game, kept in the state so everyone (also someone returning weeks later) has it.
+  // Each entry is small, [round, kind, seat, ...], because the state is sent as one message:
+  //   'm' moved ([x, y, x, y, ...] the squares visited, then only if it applies: seats whose range it
+  //       moved into, 1 if it moved into the grey area). Back-to-back moves in a turn are one entry.
+  //   's' shot (target seat, x, y)   't' gave 1 AP (target seat, x, y)   'r' range (new range)
+  //   'k' destroyed (x, y)   'w' won   'p' passed (committed without acting)
+  const LOG_LIMIT = 1000;               // oldest entries are dropped beyond this
+
+  function record(s, ev, action, round, turn) {
+    const log = s.history || (s.history = []);
+    const seat = id => s.players.findIndex(p => p.id === id);
+    for (const e of ev) {
+      if (e.t === 'move') {
+        // a move straight after another by the same tank extends that line: a1-c1-c3
+        const prev = log[log.length - 1];
+        const chain = prev && prev[0] === round && prev[1] === 'm' && prev[2] === seat(e.id);
+        const path = (chain ? prev[3] : [e.from.x, e.from.y]).concat(e.to.x, e.to.y);
+        const start = { x: path[0], y: path[1] };
+        // ranges it started outside and ends inside (nobody else moved meanwhile, so s is still right)
+        const into = [];
+        s.players.forEach((p, i) => {
+          if (p.alive && p.id !== e.id && dist(p, start) > p.range && dist(p, e.to) <= p.range) into.push(i);
+        });
+        const grey = !inGrey(start.x, start.y) && inGrey(e.to.x, e.to.y) ? 1 : 0;
+        const entry = [round, 'm', seat(e.id), path];
+        if (into.length || grey) entry.push(into, grey);
+        if (chain) log[log.length - 1] = entry;
+        else log.push(entry);
+      }
+      else if (e.t === 'shoot') log.push([round, 's', seat(e.from), seat(e.to), e.x, e.y]);
+      else if (e.t === 'trade') log.push([round, 't', seat(e.from), seat(e.to), e.x, e.y]);
+      else if (e.t === 'range') log.push([round, 'r', seat(e.id), e.range]);
+      else if (e.t === 'kill') log.push([round, 'k', seat(e.id), e.x, e.y]);
+      else if (e.t === 'win') log.push([round, 'w', seat(e.id)]);
+    }
+    if (action.type === 'end' && action.pass) log.push([round, 'p', turn]);
+    if (action.type === 'end' && log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
+  }
+
+  // action: { by, type: 'move'|'shoot'|'trade'|'range'|'end', to?, target?, pass? }
   function apply(s, action) {
     if (s.phase !== 'playing') return fail('The game is over.');
     if (action.by !== s.players[s.turn].id) return fail('It is not your turn.');
@@ -165,6 +204,7 @@
       return fail('Unknown action.');
     }
 
+    record(n, ev, action, s.round, s.turn);
     n.seq++;
     n.ev = ev;
     return { ok: true, state: n, events: ev };
@@ -194,7 +234,7 @@
       events.push(...r.events);
     }
     if (s.phase === 'playing') {
-      const r = apply(s, { by: base.players[base.turn].id, type: 'end' });
+      const r = apply(s, { by: base.players[base.turn].id, type: 'end', pass: actions.length === 0 });
       s = r.state;
       events.push(...r.events);
     }
@@ -218,6 +258,10 @@
     return ['1st', '2nd', '3rd', '4th'][n - 1] || n + 'th';
   }
 
+  // Board notation as in chess: files a to m left to right, ranks 1 to 13 from the bottom up.
+  const FILES = 'abcdefghijklm';
+  const square = (x, y) => FILES[x] + (BOARD - y);
+
   // A shuffled copy (Fisher-Yates), used to draw the turn order when a game starts.
   function shuffle(list, random = Math.random) {
     const a = list.slice();
@@ -237,6 +281,6 @@
 
   return {
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
-    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle
+    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square
   };
 });

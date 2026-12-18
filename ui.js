@@ -4,6 +4,7 @@ const UI = (function () {
   'use strict';
 
   const NS = 'http://www.w3.org/2000/svg';
+  const TINT = 0.09;                                       // how see-through the range fill and name tags are
   const BX = 1584, BY = 47.4, CELL = 147.1, N = Rules.BOARD;   // board origin + cell pitch
   const FONT = 38.5;
 
@@ -20,6 +21,7 @@ const UI = (function () {
   const layers = {};
   const tankEls = new Map();
   let gameKey = null;
+  let logBox = null, logHtml = '';
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cellCx = x => BX + (x + 0.5) * CELL;
@@ -135,6 +137,8 @@ const UI = (function () {
   function init(svgEl, h) {
     svg = svgEl;
     handlers = h;
+    logBox = document.getElementById('gamelog');
+    window.addEventListener('resize', placeLog);
     svg.innerHTML =
       `<rect x="0" y="0" width="4904" height="2060" fill="#fff"/>` +
       `<g id="rounds"></g>` +
@@ -145,11 +149,14 @@ const UI = (function () {
       `<g id="turns"></g>` +
       rulesMarkup() +
       boardMarkup() +
+      coordsMarkup() +
       `<g id="fills"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g>` +
-      `<g id="diagram"></g>` +
+      `<rect class="panel" x="3590" y="73" width="1240" height="1180"/>` +
+      text(3630, 160, FONT + 0.5, 'Log') +
+      text(3630, 208, 29, 'M move · S shoot · T trade · R range up · X destroyed', ' fill="#666"') +
       `<g id="actions"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    for (const id of ['rounds', 'info', 'turns', 'fills', 'hl', 'ranges', 'tanks', 'diagram', 'actions', 'hits']) {
+    for (const id of ['rounds', 'info', 'turns', 'fills', 'hl', 'ranges', 'tanks', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.hits.addEventListener('click', e => {
@@ -186,7 +193,7 @@ const UI = (function () {
     state.players.forEach((p, i) => {
       const y = 218 + i * 144, col = TANK[p.color];
       s += `<g${p.alive ? '' : ' opacity=".4"'}>` +
-        `<rect x="705" y="${y}" width="150" height="48" fill="${col.tag}"/>` +
+        `<rect x="705" y="${y}" width="150" height="48" fill="${col.edge}" fill-opacity="${TINT}"/>` +
         `<text class="tagtxt" x="711" y="${y + 38}" font-size="${FONT}">${esc(p.name)}</text>` +
         `<text class="rank" x="880" y="${y + 38}" font-size="${FONT}">${Rules.placement(state, p.id) ? Rules.ordinal(Rules.placement(state, p.id)) : ''}</text>` +
         text(708, y + 84, FONT, `HP = ${p.hp}  Range = ${p.range}`) +
@@ -285,7 +292,7 @@ const UI = (function () {
           if (Rules.dist(p, { x, y }) <= p.range) d += `M${BX + x * CELL} ${BY + y * CELL}h${CELL}v${CELL}h${-CELL}z`;
         }
       }
-      s += `<path d="${d}" fill="${TANK[p.color].edge}" fill-opacity=".09"/>`;
+      s += `<path d="${d}" fill="${TANK[p.color].edge}" fill-opacity="${TINT}"/>`;
     }
     return s;
   }
@@ -323,20 +330,78 @@ const UI = (function () {
     }
   }
 
-  function diagramMarkup(state, viewer) {
-    if (!viewer) return '';
-    const r = viewer.range, cx = 4130, cy = 720;
-    const c = Math.max(18, Math.min(CELL, 1040 / (2 * r + 1)));
-    let s = text(cx, 184, 45, `Range ${r}`, ' text-anchor="middle"');
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.abs(dx) + Math.abs(dy) > r) continue;
-        s += `<rect class="cell" x="${cx + dx * c - c / 2}" y="${cy + dy * c - c / 2}" width="${c}" height="${c}" fill="#fff"/>`;
-      }
+  // ---- the log panel ----
+  // An HTML box laid over the panel on the right, so it can be scrolled with a wheel or a finger.
+  const LOG = { x: 3600, y: 232, w: 1220, h: 1006 };      // where it sits, in board drawing units
+
+  function placeLog() {
+    const m = svg && logBox && svg.getScreenCTM();
+    if (!m) return;
+    logBox.style.width = LOG.w + 'px';
+    logBox.style.height = LOG.h + 'px';
+    logBox.style.transform = `translate(${m.e + LOG.x * m.a}px, ${m.f + LOG.y * m.d}px) scale(${m.a})`;
+  }
+
+  // One action per line, in chess-like notation (see the key above the log).
+  function logMarkup(state, ctx) {
+    const history = state.history || [];
+    const who = (i, after) => {          // marker before the name; after it for the tank being shot or traded with
+      const p = state.players[i];
+      if (!p) return '?';
+      const mark = `<i${after ? ' class="after"' : ''} style="background:${TANK[p.color].edge}"></i>`, name = `<b${after ? ' class="target"' : ''}>${esc(p.name)}</b>`;
+      return after ? name + mark : mark + name;
+    };
+    const list = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    const moved = (seat, path, into, grey) => {
+      const squares = [];
+      for (let i = 0; i < path.length; i += 2) squares.push(Rules.square(path[i], path[i + 1]));
+      let s = `${who(seat)} <code>M ${squares.join('-')}</code>`;
+      if (into && into.length) {
+        s += `, into range of ${list(into.map(i => who(i)))}`;
+        if (grey) s += `${into.length > 1 ? ',' : ''} and the grey area`;
+      } else if (grey) s += ', into the grey area';
+      return s;
+    };
+    const firstDraft = history.length - (ctx.draftLog || 0);
+    let round = 0, s = '';
+    // Several range-ups in a row by one player (always the same turn) are one line: R +2.
+    const moreRange = n => !!history[n + 1] && history[n][1] === 'r' && history[n + 1][1] === 'r' && history[n + 1][2] === history[n][2] && history[n + 1][0] === history[n][0];
+    let raised = 0;
+    history.forEach(([r, kind, ...v], n) => {
+      if (kind === 'r') { raised++; if (moreRange(n)) return; }
+      if (r !== round) { round = r; s += `<h4>Round ${r}</h4>`; }
+      const line = kind === 'm' ? moved(...v)
+        : kind === 's' || kind === 't' ? `${who(v[0])} <code>${kind.toUpperCase()}</code> ${who(v[1], true)}`
+        : kind === 'r' ? `${who(v[0])} <code>R +${raised}</code>`
+        : kind === 'k' ? `${who(v[0])} <code>X ${Rules.square(v[1], v[2])}</code>`
+        : kind === 'w' ? `${who(v[0])} Win`
+        : `${who(v[0])} pass`;
+      s += n < firstDraft ? `<p>${line}</p>` : `<p class="draft">${line} (not committed)</p>`;
+      raised = 0;
+    });
+    return s || '<p class="empty">No moves yet.</p>';
+  }
+
+  // Letters under the board and numbers to its right (the left side is where the turn arrow sits).
+  function coordsMarkup() {
+    let s = '';
+    for (let k = 0; k < N; k++) {
+      s += text(cellCx(k), BY + N * CELL + 58, 40, Rules.FILES[k], ' text-anchor="middle"');
+      s += text(BX + N * CELL + 46, cellCy(k) + 14, 40, String(N - k), ' text-anchor="middle"');
     }
-    const sc = c / CELL;
-    s += `<g transform="translate(${cx} ${cy}) scale(${sc})">${tankInner(viewer.color).replace('class="barrel" style="', 'class="barrel" style="transform:rotate(' + viewer.facing + 'deg);')}</g>`;
     return s;
+  }
+
+  // Redraw the log, following the newest entry unless the reader has scrolled back up.
+  function renderLog(state, ctx) {
+    if (!logBox) return;
+    logBox.hidden = false;
+    placeLog();
+    const html = logMarkup(state, ctx);
+    if (html === logHtml) return;
+    const follow = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 40;
+    logBox.innerHTML = logHtml = html;
+    if (follow) logBox.scrollTop = logBox.scrollHeight;
   }
 
   // ctx.draft = actions drafted this turn and not yet committed, ctx.redo = actions that can be redone.
@@ -382,13 +447,9 @@ const UI = (function () {
       `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><title>${tip}</title><rect x="${x}" y="1306" width="${w}" height="58" fill="#fff"/>` +
       text(x + w / 2, 1347, 34, label, ' text-anchor="middle"') + `</g>`;
     const n = k => k > 0 ? ` <tspan font-size="26" fill="#666">(${k})</tspan>` : '';
-    if (ctx.skippable) {
-      s += small('skip', 4450, 350, 'Skip turn', true, `${esc(cur.name)} is offline: pass their turn`);
-    } else {
-      s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
-      s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
-      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct, 'Lock in your actions and end your turn');
-    }
+    s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
+    s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
+    s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct, 'Lock in your actions and end your turn');
     const row = i => 1420 + i * 100;
     buttons(state, ctx, cur).forEach((b, i) => {
       const y = row(i);
@@ -406,7 +467,7 @@ const UI = (function () {
     let s = text(113, 262, 34, `Room: <tspan font-weight="bold">${esc(ctx.room)}</tspan>`);
     if (me) {
       s += text(113, 322, 34, 'You:') +
-        `<rect x="205" y="282" width="150" height="48" fill="${TANK[me.color].tag}"/>` +
+        `<rect x="205" y="282" width="150" height="48" fill="${TANK[me.color].edge}" fill-opacity="${TINT}"/>` +
         `<text class="tagtxt" x="211" y="320" font-size="${FONT}">${esc(me.name)}</text>`;
     } else {
       s += text(113, 322, 34, 'Spectating');
@@ -415,9 +476,6 @@ const UI = (function () {
       s += `<g class="btn" data-btn="copy"><rect x="113" y="360" width="420" height="64" fill="#fff"/>` +
         text(323, 403, 30, 'Copy invite link', ' text-anchor="middle"') + `</g>`;
     }
-    (ctx.log || []).slice(-8).forEach((line, i) => {
-      s += text(113, 500 + i * 44, 32, esc(line.length > 30 ? line.slice(0, 29) + '…' : line));
-    });
     return s;
   }
 
@@ -430,7 +488,6 @@ const UI = (function () {
       tankEls.clear();
     }
     const cur = state.players[state.turn];
-    const viewer = state.players.find(p => p.id === ctx.myId) || cur;
 
     layers.rounds.innerHTML = text(319, 145, 31, `Rounds ${state.round}`);
     layers.turns.innerHTML = turnsMarkup(state);
@@ -439,7 +496,7 @@ const UI = (function () {
     layers.fills.innerHTML = rangeFillMarkup(state);
     layers.ranges.innerHTML = rangesMarkup(state);
     syncTanks(state);
-    layers.diagram.innerHTML = diagramMarkup(state, viewer);
+    renderLog(state, ctx);
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);
     fitTags(layers.turns);
     fitTags(layers.info);

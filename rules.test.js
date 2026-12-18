@@ -300,4 +300,61 @@ test('shuffle can put anyone in any seat', () => {
   assert.equal(seen.size, 24);
 });
 
+test('the log records every committed action in order, with rounds', () => {
+  let s = R.createGame(roster(2), 1);
+  s.players[0].ap = 2;
+  s = R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 1, y: 1 } }, { by: 'idA', type: 'range' }]).state;
+  s = R.applyTurn(s, []).state;                                  // B passes
+  assert.deepEqual(s.history, [[1, 'm', 0, [0, 0, 1, 1]], [1, 'r', 0, 3], [1, 'p', 1]]);
+});
+
+test('the log records shots, trades, kills and the win', () => {
+  let s = R.createGame(roster(2), 1);
+  Object.assign(s.players[0], { x: 5, y: 5, ap: 3 });
+  Object.assign(s.players[1], { x: 5, y: 6, hp: 1 });
+  s = R.applyTurn(s, [{ by: 'idA', type: 'trade', target: 'idB' }, { by: 'idA', type: 'shoot', target: 'idB' }]).state;
+  assert.deepEqual(s.history, [[1, 't', 0, 1, 5, 6], [1, 's', 0, 1, 5, 6], [1, 'k', 1, 5, 6], [1, 'w', 0]]);
+});
+
+test('a previewed action is in the preview log but not in the committed one', () => {
+  const s = R.createGame(roster(2), 1);
+  const view = R.preview(s, [{ by: 'idA', type: 'range' }]).state;
+  assert.equal(view.history.length, 1);
+  assert.equal(s.history.length, 0);
+});
+
+test('the log keeps only the newest 1000 entries', () => {
+  let s = R.createGame(roster(2), 1);
+  for (let i = 0; i < 1100; i++) s = R.applyTurn(s, []).state;
+  assert.equal(s.history.length, 1000);
+  assert.ok(JSON.stringify(s).length < 40000);                   // well inside one Ably message (64 KB)
+});
+
+test('the log notes a move into another tank\'s range and into the grey area', () => {
+  let s = R.createGame(roster(2), 1);
+  Object.assign(s.players[0], { x: 4, y: 6, ap: 3 });            // just left of the grey 3x3 (cols 5-7)
+  Object.assign(s.players[1], { x: 7, y: 6 });                   // range 2: reaches x = 5
+  const move = to => ({ by: 'idA', type: 'move', to });
+  const after = (...to) => R.preview(s, to.map(([x, y]) => move({ x, y }))).state.history;
+  assert.deepEqual(after([5, 6]), [[1, 'm', 0, [4, 6, 5, 6], [1], 1]]);
+  assert.deepEqual(after([3, 6]), [[1, 'm', 0, [4, 6, 3, 6]]]);          // away from both
+  // back-to-back moves are one entry, noting only where the turn's movement ends up
+  assert.deepEqual(after([5, 6], [6, 6]), [[1, 'm', 0, [4, 6, 5, 6, 6, 6], [1], 1]]);
+  assert.deepEqual(after([5, 6], [3, 6]), [[1, 'm', 0, [4, 6, 5, 6, 3, 6]]]);
+});
+
+test('another action between two moves keeps them as separate entries', () => {
+  const s = R.createGame(roster(2), 1);
+  s.players[0].ap = 3;
+  const v = R.preview(s, [{ by: 'idA', type: 'move', to: { x: 2, y: 0 } }, { by: 'idA', type: 'range' }, { by: 'idA', type: 'move', to: { x: 2, y: 2 } }]).state;
+  assert.deepEqual(v.history.map(e => e[1]), ['m', 'r', 'm']);
+});
+
+test('squares are named like chess: a1 bottom-left, m13 top-right', () => {
+  assert.equal(R.square(0, 12), 'a1');
+  assert.equal(R.square(12, 0), 'm13');
+  assert.equal(R.square(0, 0), 'a13');
+  assert.equal(R.square(3, 9), 'd4');
+});
+
 console.log(`\n${passed} passed`);

@@ -53,7 +53,6 @@
   let pending = [], redone = [], view = null;
   let mode = null;             // 'move' | 'shoot' | 'trade' | null
   let message = '';
-  let log = [];
   let offline = false;
   let overDismissed = false;
   let present = new Set();     // seat ids currently online in the room
@@ -70,11 +69,11 @@
   function ctx() {
     const c = cur();
     return {
-      room, mode, message, log, offline, isLocal: LOCAL,
+      room, mode, message, offline, isLocal: LOCAL,
       myId: LOCAL ? (c && c.id) : myId,
       canAct: canAct(), draft: pending.length, redo: redone.length,
-      spectator: !LOCAL && !iAmPlayer(),
-      skippable: !!(!LOCAL && st && st.phase === 'playing' && iAmPlayer() && !canAct() && !present.has(c.id))
+      draftLog: view ? view.history.length - (st.history || []).length : 0,
+      spectator: !LOCAL && !iAmPlayer()
     };
   }
 
@@ -85,20 +84,6 @@
   }
 
   // ---- applying snapshots ----
-  function addLog(events) {
-    const nm = id => (Rules.byId(st, id) || {}).name || '?';
-    for (const e of events) {
-      if (e.t === 'move') log.push(`${nm(e.id)} moved`);
-      else if (e.t === 'shoot') log.push(`${nm(e.from)} shot ${nm(e.to)} (HP ${e.hp})`);
-      else if (e.t === 'kill') log.push(`${nm(e.id)} was destroyed`);
-      else if (e.t === 'trade') log.push(`${nm(e.from)} gave ${nm(e.to)} 1 AP`);
-      else if (e.t === 'range') log.push(`${nm(e.id)} range is now ${e.range}`);
-      else if (e.t === 'turn') log.push(`${nm(e.id)}’s turn`);
-      else if (e.t === 'win') log.push(`${nm(e.id)} wins!`);
-    }
-    log = log.slice(-8);
-  }
-
   // Can the current player still use this targeting mode right now?
   function modeUsable(m) {
     const v = shown();
@@ -113,18 +98,15 @@
   function adopt(s, mine) {
     const prev = st;
     pending = []; redone = []; view = null;            // a new committed state replaces any draft
-    const sequential = !!prev && prev.startedAt === s.startedAt && s.seq === prev.seq + 1;
     const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn;
     st = s;
 
     if (!prev || prev.startedAt !== s.startedAt) overDismissed = false;   // a new game: show its result box again
-    if (!sequential) log = [];
     document.body.classList.add('playing');
     if (turnChanged) { mode = null; message = ''; }
     else if (mode && !modeUsable(mode)) mode = null;
 
     if (mine && !LOCAL && stateCh) stateCh.publish('state', s);
-    if (sequential) addLog(s.ev);
     render();
     showOver();
     maybeClaim();
@@ -207,12 +189,6 @@
 
   function onButton(id) {
     if (id === 'copy') { copyInvite(); return; }
-    if (id === 'skip') {                         // current player is away: pass their turn for them
-      if (!confirm(`Skip ${cur().name}\u2019s turn? They are not online.`)) return;
-      const r = Rules.apply(st, { by: cur().id, type: 'end' });
-      if (r.ok) adopt(r.state, true);
-      return;
-    }
     if (!canAct()) return;
     if (id === 'undo') { undo(); return; }
     if (id === 'redo') { redo(); return; }

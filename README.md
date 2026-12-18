@@ -16,7 +16,11 @@ Extra things:
 - `index.html?local` plays all four tanks hot-seat on one screen, with no network.
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
-- If the player whose turn it is is offline, everyone else gets a **Skip** button (it asks you to confirm).
+- Nobody can skip another player: the game waits until the player whose turn it is commits.
+- The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
+  named like chess (letters a to m across, numbers 1 to 13 from the bottom). `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob` shoot Bob,
+  `T Bob` give Bob 1 AP, `R +1` range raised by 1, `X e5` destroyed, `pass` committed without acting, `Win` won the game. A move also says when it
+  takes the tank into another player's range or into the grey area.
 - Games can run for days or weeks, see "Playing over days or weeks" below.
 
 ## Rules as implemented
@@ -37,7 +41,7 @@ corner squares, clockwise from the top-left (seat 1 top-left, seat 2 top-right, 
   - **Shoot**: a tank within range loses 1 HP. You can shoot each tank only once per turn.
   - **Trade**: a tank within range gains 1 AP.
   - **Increase range**: +1 shooting range.
-- Range is counted in steps (so it is a diamond, see the "Range" diagram), not as a square.
+- Range is counted in steps (so it is a diamond, as the tinted areas on the board show), not as a square.
 - A tank at 0 HP is out. The last tank standing wins. Once committed, a turn cannot be taken back.
 - Placements (1st, 2nd, ...) only appear once tanks are eliminated: the first tank out is last, and so on.
   Living tanks are not ranked; the winner shows 1st when the game ends.
@@ -76,7 +80,7 @@ online or for a couple of minutes afterwards):
 The game only ever relies on the *last* message. Every committed turn publishes the complete game state (board,
 tanks, HP, range, AP, whose turn, who has already been shot this turn, seats, colours, game number), so a
 player returning after any gap, even long after "Persist all" history has expired, gets everything needed to
-carry on. Only the small on-screen event log is lost, since it is rebuilt from new turns.
+carry on, including the log.
 
 ## How the networking works
 
