@@ -282,4 +282,22 @@ test('apply never mutates the input state', () => {
   assert.equal(JSON.stringify(s), before);
 });
 
+test('shuffle keeps every player once and leaves the input alone', () => {
+  const list = ['a', 'b', 'c', 'd'];
+  const out = R.shuffle(list);
+  assert.deepEqual(out.slice().sort(), list);
+  assert.deepEqual(list, ['a', 'b', 'c', 'd']);
+});
+
+test('shuffle can put anyone in any seat', () => {
+  const seen = new Set();
+  for (let n = 0; n < 24; n++) {
+    // walk every combination of the three random picks Fisher-Yates makes for four items
+    const picks = [(n % 4 + 0.5) / 4, ((n >> 2) % 3 + 0.5) / 3, ((n / 12 | 0) + 0.5) / 2];
+    let i = 0;
+    seen.add(R.shuffle(['a', 'b', 'c', 'd'], () => picks[i++]).join(''));
+  }
+  assert.equal(seen.size, 24);
+});
+
 console.log(`\n${passed} passed`);

@@ -218,6 +218,16 @@
     return ['1st', '2nd', '3rd', '4th'][n - 1] || n + 'th';
   }
 
+  // A shuffled copy (Fisher-Yates), used to draw the turn order when a game starts.
+  function shuffle(list, random = Math.random) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
   // Is snapshot a newer than snapshot b? (a newer game beats an older one; within a game, seq decides)
   function newer(a, b) {
     if (!b) return true;
@@ -227,6 +237,6 @@
 
   return {
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
-    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId
+    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle
   };
 });

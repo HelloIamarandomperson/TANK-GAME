@@ -24,7 +24,8 @@ Extra things:
 Board is 13 x 13. Each tank starts with 3 HP, a shooting range of 2 and 0 AP. Tanks start on the four
 corner squares, clockwise from the top-left (seat 1 top-left, seat 2 top-right, seat 3 bottom-right, seat 4 bottom-left).
 
-- Turn order is the list order in the "Available Turns" panel. The arrow marks whose turn it is.
+- Turn order is drawn at random when each game starts (including Play again), so the starting corners are random too.
+  It is the list order in the "Available Turns" panel. The arrow marks whose turn it is.
 - At the start of your turn you gain **1 AP**, or **2 AP** if your tank is standing in the grey centre 3 x 3.
   AP is shown as stars: one star per action point.
 - Each action costs **1 AP**. Your turn is a **draft** until you press **Commit**: you can try actions,

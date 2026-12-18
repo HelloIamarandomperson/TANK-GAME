@@ -60,7 +60,7 @@
   let members = [];            // lobby members [{ id, name, ts }]
   let stateCh = null, liveCh = null, replyTimer = null;
   let presenceReady = false, claimAsked = false;
-  let joinedAt = Date.now();   // when this page joined the room (server time); join order = turn order
+  let joinedAt = Date.now();   // when this page joined the room (server time); decides who hosts
 
   const shown = () => view || st;      // what is drawn: the draft if there is one
   const cur = () => st && st.players[st.turn];
@@ -141,7 +141,10 @@
     }
   }
 
-  function startGame(roster) {
+  // Turn order (and so starting corner) is drawn at random for each new game, by the player who starts it.
+  // Hot-seat keeps Player 1 to 4 in order.
+  function startGame(players) {
+    const roster = LOCAL ? players : Rules.shuffle(players);
     const startedAt = Math.max(Date.now(), st ? st.startedAt + 1 : 0);   // always newer than the old game
     overDismissed = false;
     adopt(Rules.createGame(roster, startedAt), true);
@@ -253,7 +256,7 @@
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   $('startBtn').onclick = () => { if (lobbyReady()) startGame(roster()); };
 
-  // The first four people in the room (in join order) are the players, in that turn order.
+  // The first four people in the room (in join order) are the players. Turn order is drawn at the start.
   const seated = () => members.slice(0, 4);
   const roster = () => seated().map(m => ({ id: m.id, name: m.name, color: m.color }));
   const lobbyReady = () => seated().length >= 2 && seated().every(m => m.color);
@@ -284,7 +287,7 @@
       picks.appendChild(b);
     }
 
-    // Everyone in the room, in join order (which is also turn order).
+    // Everyone in the room, in join order.
     const list = $('roster');
     list.innerHTML = '';
     members.forEach((m, i) => {
@@ -308,7 +311,7 @@
     $('lobbyHint').textContent = isHost
       ? (players.length < 2 ? 'Waiting for at least one more player\u2026'
         : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
-        : `Start when everyone is here (${players.length}/4).`)
+        : `Start when everyone is here (${players.length}/4). Turn order is drawn at random.`)
       : (host ? `Waiting for ${host.name} to start the game\u2026` : '');
   }
 
