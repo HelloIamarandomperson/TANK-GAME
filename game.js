@@ -249,11 +249,6 @@
   $('nameInput').focus();
   $('copyBtn').onclick = copyInvite;
   $('keyStep').hidden = !!ablyKey();
-  $('copyKeyBtn').onclick = () => {
-    const url = location.href.split('#')[0] + '#key=' + encodeURIComponent(ablyKey());
-    const done = () => { $('copyKeyBtn').textContent = 'Copied. Only send this to people you trust.'; setTimeout(() => { $('copyKeyBtn').textContent = 'Copy link that includes the key'; }, 2500); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => {});
-  };
   $('joinBtn').onclick = join;
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   $('startBtn').onclick = () => { if (lobbyReady()) startGame(roster()); };
@@ -434,12 +429,12 @@
       liveCh.publish('sync', {});                // also ask anyone online who has a newer state
       $('stepName').hidden = true;
       $('stepRoom').hidden = false;
-      $('copyKeyBtn').hidden = false;
       $('lobbyMsg').textContent = '';
     } catch (err) {
       console.error(err);
       $('lobbyMsg').textContent = 'Could not join: ' + (err.message || err);
       $('joinBtn').disabled = false;
+      if (!validKey(window.ABLY_KEY)) { localStorage.removeItem(KEY_STORE); $('keyStep').hidden = false; $('stepName').hidden = false; $('stepRoom').hidden = true; }   // maybe a bad pasted key: ask again
     }
   }
 })();

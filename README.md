@@ -99,10 +99,10 @@ The repo has no key in it (`config.js` is git-ignored), so the hosted site asks 
    `https://<your-user>.github.io/<repo>/`.
 2. The first time anyone opens the site, the lobby asks for the Ably key. They paste it once and the browser
    remembers it (a wrong key is dropped and they are asked again).
-3. To share the key without anyone pasting it, join a room yourself and press **Copy link that includes the
-   key**. A link ending in `#key=...` saves the key in that browser and then removes it from the address bar.
-   The part after `#` is never sent to a server. Only send this link to people you trust. The normal
-   **Copy invite link** never contains the key.
+3. Optionally, to save people pasting it, you can build a link yourself by adding `#key=YOUR_KEY` to the end
+   of the site address. Opening it saves the key in that browser and then removes it from the address bar.
+   The part after `#` is never sent to a server. Only send such a link to people you trust. The game's
+   **Copy invite link** button never contains the key.
 
 Locally, keep your key in `config.js` (copy `config.example.js`); it is only used on your machine.
 
