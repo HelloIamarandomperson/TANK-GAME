@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tank Tactics</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; }
+
+    /* ---- lobby + dialogs (plain white boxes with a thin black outline, like the board panels) ---- */
+    #lobby, #over { align-items: center; justify-content: center; height: 100%; }
+    #lobby { display: flex; }
+    #over { position: fixed; inset: 0; display: flex; background: rgba(255, 255, 255, .8); }
+    #over[hidden], [hidden] { display: none !important; }
+    .box { width: min(560px, 92vw); box-sizing: border-box; border: 1px solid #000; background: #fff; padding: 28px 32px; }
+    .box h1, .box h2 { margin: 0 0 8px; }
+    .box p { margin: 10px 0; }
+    .box input { font: inherit; font-size: 18px; padding: 8px 10px; border: 1px solid #000; background: #fff; box-sizing: border-box; }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; min-width: 0; }
+    button { font: inherit; font-size: 18px; padding: 8px 16px; border: 1px solid #000; background: #fff; cursor: pointer; }
+    button:hover:not(:disabled) { background: #ffff00; }
+    button:disabled { color: #999; border-color: #999; cursor: default; }
+    #roster { list-style: none; padding: 0; margin: 16px 0; }
+    #roster li { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 20px; }
+    #roster .tag { padding: 2px 8px; }
+    #roster em { color: #666; font-size: 15px; }
+    #lobbyMsg { color: #b00; min-height: 1.2em; }
+    .hint { color: #555; }
+
+    /* ---- game stage ---- */
+    #stage { display: none; width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; }
+    body.playing #stage { display: block; }
+    body.playing #lobby { display: none; }
+    #stage text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; }
+    .panel, .cell { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .panel { fill: #fff; }
+    .btn rect { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+    .btn text { cursor: pointer; }
+    .btn:not(.off):hover rect { filter: brightness(.94); }
+    .btn.off rect { stroke: #aaa; cursor: default; }
+    .btn.off text { fill: #aaa; cursor: default; }
+    .hit { fill: #000; fill-opacity: 0; cursor: default; }
+    .hit.go { cursor: pointer; }
+    .hit.go:hover { fill-opacity: .12; }
+    .tank { transition: transform .35s ease; }
+    .barrel { transition: transform .3s ease; }
+    #fx { pointer-events: none; }
+    .boom { animation: boom .9s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+    @keyframes boom { 0% { transform: scale(.3); opacity: 0; } 20% { opacity: 1; } 100% { transform: scale(1.2); opacity: 0; } }
+    .pop { animation: pop .9s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+    @keyframes pop { 0% { transform: scale(.2); opacity: 0; } 30% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1) translateY(-40px); opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div id="lobby">
+    <div class="box">
+      <h1>Tank Tactics</h1>
+      <p>Room <b id="lobbyRoom"></b></p>
+
+      <div id="stepName">
+        <p><label for="nameInput">Your name</label></p>
+        <div class="row">
+          <input id="nameInput" maxlength="10" autocomplete="off" placeholder="Name">
+          <button id="joinBtn">Join</button>
+        </div>
+      </div>
+
+      <div id="stepRoom" hidden>
+        <p>Send this link to the other players:</p>
+        <div class="row">
+          <input id="inviteUrl" readonly>
+          <button id="copyBtn">Copy</button>
+        </div>
+        <ul id="roster"></ul>
+        <button id="startBtn" disabled>Start game</button>
+        <p id="lobbyHint" class="hint"></p>
+      </div>
+
+      <p id="lobbyMsg"></p>
+    </div>
+  </div>
+
+  <svg id="stage" viewBox="0 0 4904 2060" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
+
+  <div id="over" hidden>
+    <div class="box">
+      <h2 id="overTitle"></h2>
+      <p id="overSub">Last tank standing.</p>
+      <p><button id="againBtn">Play again</button> <button id="closeBtn">Close</button></p>
+    </div>
+  </div>
+
+  <script src="ably.min.js"></script>
+  <script src="config.js"></script>
+  <script src="art.js"></script>
+  <script src="rules.js"></script>
+  <script src="ui.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
