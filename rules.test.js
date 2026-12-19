@@ -16,7 +16,7 @@ const act = (s, by, type, extra) => {
 const place = (s, id, x, y) => { const p = R.byId(s, id); p.x = x; p.y = y; };
 
 test('setup: 3 hp, range 2, first player has 1 AP, tanks on the 4 corners clockwise from top-left', () => {
-  const s = R.createGame(roster(4), 1);
+  const s = R.createGame(roster(4), 1, 1);
   assert.equal(s.players.length, 4);
   for (const p of s.players) { assert.equal(p.hp, 3); assert.equal(p.range, 2); assert.ok(p.alive); }
   assert.equal(s.players[0].ap, 1);
@@ -26,13 +26,13 @@ test('setup: 3 hp, range 2, first player has 1 AP, tanks on the 4 corners clockw
 });
 
 test('players keep the colour they chose; corners follow turn order, not colour', () => {
-  const s = R.createGame([{ id: 'x', name: 'X', color: 'green' }, { id: 'y', name: 'Y', color: 'yellow' }], 1);
+  const s = R.createGame([{ id: 'x', name: 'X', color: 'green' }, { id: 'y', name: 'Y', color: 'yellow' }], 1, 1);
   assert.deepEqual(s.players.map(p => p.color), ['green', 'yellow']);
   assert.deepEqual(s.players.map(p => [p.x, p.y]), [[0, 0], [12, 0]]);
 });
 
 test('the gun only turns when shooting: moving and trading leave it alone', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   const start = R.byId(s, 'idA').facing;                  // aimed at the board centre
   assert.equal(start, -45);
   R.byId(s, 'idA').ap = 5; R.byId(s, 'idA').range = 4;
@@ -58,7 +58,7 @@ test('grey zone is the centre 3x3', () => {
 });
 
 test('move: 1 or 2 orthogonal steps, costs one AP, stays on board', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 1, 1);
   const t = R.moveTargets(s, 'idA');
   assert.equal(t.length, 10);                    // corner-ish: 4 at one step, 6 at two
@@ -72,7 +72,7 @@ test('move: 1 or 2 orthogonal steps, costs one AP, stays on board', () => {
 });
 
 test('move: cannot end on or path through another tank', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 1, 1);
   place(s, 'idB', 2, 1);
   const cells = R.moveTargets(s, 'idA').map(c => c.x + ',' + c.y);
@@ -82,18 +82,18 @@ test('move: cannot end on or path through another tank', () => {
 });
 
 test('only the current player can act', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   assert.equal(R.apply(s, { by: 'idB', type: 'range' }).ok, false);
 });
 
 test('range: +1 range for 1 AP', () => {
-  const s = act(R.createGame(roster(2), 1), 'idA', 'range');
+  const s = act(R.createGame(roster(2), 1, 1), 'idA', 'range');
   assert.equal(R.byId(s, 'idA').range, 3);
   assert.equal(R.byId(s, 'idA').ap, 0);
 });
 
 test('shoot: needs range (manhattan), deducts 1 hp, costs 1 AP', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 6, 6);   // distance 2
   assert.equal(R.inRange(s, 'idA').length, 1);
   const s2 = act(s, 'idA', 'shoot', { target: 'idB' });
@@ -105,7 +105,7 @@ test('shoot: needs range (manhattan), deducts 1 hp, costs 1 AP', () => {
 });
 
 test('shoot: diagonal neighbour counts as 2 spaces (range is a diamond)', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 3, 3); place(s, 'idB', 4, 4);
   assert.equal(R.inRange(s, 'idA').length, 1);
   place(s, 'idB', 5, 4);                           // dx 2 dy 1 => 3
@@ -113,7 +113,7 @@ test('shoot: diagonal neighbour counts as 2 spaces (range is a diamond)', () => 
 });
 
 test('shoot: the same tank only once per turn, another tank is fine', () => {
-  let s = R.createGame(roster(3), 1);
+  let s = R.createGame(roster(3), 1, 1);
   R.byId(s, 'idA').ap = 3;
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6); place(s, 'idC', 6, 5);
   s = act(s, 'idA', 'shoot', { target: 'idB' });
@@ -125,7 +125,7 @@ test('shoot: the same tank only once per turn, another tank is fine', () => {
 });
 
 test('shoot restriction resets on the next turn of the same player', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   s = act(s, 'idA', 'shoot', { target: 'idB' });
   assert.equal(R.apply(s, { by: 'idA', type: 'shoot', target: 'idB' }).ok, false);
@@ -135,7 +135,7 @@ test('shoot restriction resets on the next turn of the same player', () => {
 });
 
 test('trade: gives the other tank one AP, costs the trader one AP', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   R.byId(s, 'idA').ap = 2;
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   s = act(s, 'idA', 'trade', { target: 'idB' });
@@ -145,7 +145,7 @@ test('trade: gives the other tank one AP, costs the trader one AP', () => {
 });
 
 test('turn order, AP at turn start, grey zone gives 2, pass keeps AP', () => {
-  let s = R.createGame(roster(3), 1);
+  let s = R.createGame(roster(3), 1, 1);
   place(s, 'idC', 6, 6);
   s = act(s, 'idA', 'end');                        // A passes with 1 AP
   assert.equal(R.byId(s, 'idA').ap, 1);
@@ -161,7 +161,7 @@ test('turn order, AP at turn start, grey zone gives 2, pass keeps AP', () => {
 });
 
 test('kill: tank at 0 hp is out, skipped in turn order, last tank standing wins', () => {
-  let s = R.createGame(roster(3), 1);
+  let s = R.createGame(roster(3), 1, 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6); place(s, 'idC', 6, 5);
   R.byId(s, 'idB').hp = 1; R.byId(s, 'idC').hp = 1;
   R.byId(s, 'idA').ap = 4;
@@ -180,7 +180,7 @@ test('kill: tank at 0 hp is out, skipped in turn order, last tank standing wins'
 });
 
 test('cannot shoot a dead tank', () => {
-  let s = R.createGame(roster(3), 1);
+  let s = R.createGame(roster(3), 1, 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   R.byId(s, 'idB').hp = 1; R.byId(s, 'idA').ap = 3;
   s = act(s, 'idA', 'shoot', { target: 'idB' });
@@ -188,7 +188,7 @@ test('cannot shoot a dead tank', () => {
 });
 
 test('placement: destroyed tanks place by how long they lasted, living tanks are unranked', () => {
-  const s = R.createGame(roster(4), 1);
+  const s = R.createGame(roster(4), 1, 1);
   assert.deepEqual(s.players.map(p => R.placement(s, p.id)), [null, null, null, null]);   // nobody ranked yet
   Object.assign(R.byId(s, 'idD'), { alive: false, hp: 0, diedAt: 1 });
   Object.assign(R.byId(s, 'idC'), { alive: false, hp: 0, diedAt: 2 });
@@ -201,13 +201,13 @@ test('placement: destroyed tanks place by how long they lasted, living tanks are
 });
 
 test('placement works with fewer players', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   Object.assign(R.byId(s, 'idB'), { alive: false, hp: 0, diedAt: 1 });
   assert.equal(R.placement(s, 'idB'), 2);
 });
 
 test('spending the last AP does not end the turn by itself (the turn is ended by committing)', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 1, 1);
   s = act(s, 'idA', 'move', { to: { x: 2, y: 1 } });
   assert.equal(R.byId(s, 'idA').ap, 0);
@@ -215,7 +215,7 @@ test('spending the last AP does not end the turn by itself (the turn is ended by
 });
 
 test('preview: stacks actions with the usual checks and never passes the turn', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   R.byId(s, 'idA').ap = 2; place(s, 'idA', 1, 1);
   const acts = [{ by: 'idA', type: 'move', to: { x: 2, y: 1 } }, { by: 'idA', type: 'range' }];
   const r = R.preview(s, acts);
@@ -229,7 +229,7 @@ test('preview: stacks actions with the usual checks and never passes the turn', 
 });
 
 test('commit (applyTurn): one snapshot, all actions applied, then the turn passes', () => {
-  const s = R.createGame(roster(3), 5);
+  const s = R.createGame(roster(3), 5, 1);
   R.byId(s, 'idA').ap = 2; place(s, 'idA', 1, 1);
   const r = R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 2, y: 1 } }, { by: 'idA', type: 'range' }]);
   assert.ok(r.ok);
@@ -242,14 +242,14 @@ test('commit (applyTurn): one snapshot, all actions applied, then the turn passe
 });
 
 test('commit with nothing drafted just passes the turn and keeps AP', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   const n = R.applyTurn(s, []).state;
   assert.equal(n.turn, 1);
   assert.equal(R.byId(n, 'idA').ap, 1);
 });
 
 test('commit rejects a bad draft and the winning shot does not pass the turn', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   assert.equal(R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 9, y: 9 } }]).ok, false);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6); R.byId(s, 'idB').hp = 1;
   const r = R.applyTurn(s, [{ by: 'idA', type: 'shoot', target: 'idB' }]);
@@ -259,7 +259,7 @@ test('commit rejects a bad draft and the winning shot does not pass the turn', (
 });
 
 test('the shot that wins the game does not pass the turn on', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   place(s, 'idA', 5, 5); place(s, 'idB', 5, 6);
   R.byId(s, 'idB').hp = 1;
   s = act(s, 'idA', 'shoot', { target: 'idB' });       // A's last AP
@@ -275,7 +275,7 @@ test('newer(): later game wins, then higher seq', () => {
 });
 
 test('apply never mutates the input state', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   const before = JSON.stringify(s);
   R.apply(s, { by: 'idA', type: 'range' });
   R.apply(s, { by: 'idA', type: 'end' });
@@ -301,7 +301,7 @@ test('shuffle can put anyone in any seat', () => {
 });
 
 test('the log records every committed action in order, with rounds', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   s.players[0].ap = 2;
   s = R.applyTurn(s, [{ by: 'idA', type: 'move', to: { x: 1, y: 1 } }, { by: 'idA', type: 'range' }]).state;
   s = R.applyTurn(s, []).state;                                  // B passes
@@ -309,7 +309,7 @@ test('the log records every committed action in order, with rounds', () => {
 });
 
 test('the log records shots, trades, kills and the win', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   Object.assign(s.players[0], { x: 5, y: 5, ap: 3 });
   Object.assign(s.players[1], { x: 5, y: 6, hp: 1 });
   s = R.applyTurn(s, [{ by: 'idA', type: 'trade', target: 'idB' }, { by: 'idA', type: 'shoot', target: 'idB' }]).state;
@@ -317,21 +317,21 @@ test('the log records shots, trades, kills and the win', () => {
 });
 
 test('a previewed action is in the preview log but not in the committed one', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   const view = R.preview(s, [{ by: 'idA', type: 'range' }]).state;
   assert.equal(view.history.length, 1);
   assert.equal(s.history.length, 0);
 });
 
 test('the log keeps only the newest 1000 entries', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   for (let i = 0; i < 1100; i++) s = R.applyTurn(s, []).state;
   assert.equal(s.history.length, 1000);
   assert.ok(JSON.stringify(s).length < 40000);                   // well inside one Ably message (64 KB)
 });
 
 test('the log notes a move into another tank\'s range and into the grey area', () => {
-  let s = R.createGame(roster(2), 1);
+  let s = R.createGame(roster(2), 1, 1);
   Object.assign(s.players[0], { x: 4, y: 6, ap: 3 });            // just left of the grey 3x3 (cols 5-7)
   Object.assign(s.players[1], { x: 7, y: 6 });                   // range 2: reaches x = 5
   const move = to => ({ by: 'idA', type: 'move', to });
@@ -344,7 +344,7 @@ test('the log notes a move into another tank\'s range and into the grey area', (
 });
 
 test('another action between two moves keeps them as separate entries', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   s.players[0].ap = 3;
   const v = R.preview(s, [{ by: 'idA', type: 'move', to: { x: 2, y: 0 } }, { by: 'idA', type: 'range' }, { by: 'idA', type: 'move', to: { x: 2, y: 2 } }]).state;
   assert.deepEqual(v.history.map(e => e[1]), ['m', 'r', 'm']);
@@ -363,7 +363,7 @@ function randomGame(seed, players) {
   let n = seed;
   const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
   const pick = a => a[Math.floor(rnd() * a.length)];
-  let s = R.createGame(roster(players), 1);
+  let s = R.createGame(roster(players), 1, 1);
   const seen = [];
   const keep = st => { seen[st.history.length - 1] = st; };
   for (let turns = 0; s.phase === 'playing' && turns < 150; turns++) {
@@ -432,7 +432,7 @@ test('rewind does not change the game it is given', () => {
 });
 
 test('trimming a very long log never leaves a destroyed line without its shot', () => {
-  const s = R.createGame(roster(2), 1);
+  const s = R.createGame(roster(2), 1, 1);
   s.history = [[1, 's', 0, 1, 0, 0], [1, 'k', 1, 0, 0]];
   while (s.history.length < 1000) s.history.push([1, 'p', 0]);
   const out = R.applyTurn(s, []).state;                        // one more entry: the oldest is trimmed
@@ -442,18 +442,198 @@ test('trimming a very long log never leaves a destroyed line without its shot', 
 
 test('a game keeps the rules of the version it was made with', () => {
   assert.equal(R.createGame(roster(2), 1).v, R.VERSION);
-  R.RULESETS[99] = { turnAp: 3, greyAp: 5 };                   // a made-up later rule change
+  R.RULESETS[99] = Object.assign({}, R.RULESETS[2], { turnAp: 3, greyAp: 5 });     // a made-up later rule change
   try {
-    const later = Object.assign(R.createGame(roster(2), 1), { v: 99 });
+    const later = R.createGame(roster(2), 1, 99);
     const next = R.applyTurn(later, []).state;
     assert.equal(next.players[1].ap, 3);
     assert.equal(R.rewind(next, 0).players[1].ap, 0);          // taken back by the same rules that gave it
-    const old = R.createGame(roster(2), 1);
+    const old = R.createGame(roster(2), 1, 1);
     delete old.v;                                              // saved before versions were recorded
     assert.equal(R.applyTurn(old, []).state.players[1].ap, 1);
   } finally { delete R.RULESETS[99]; }
-  const unknown = Object.assign(R.createGame(roster(2), 1), { v: 99 });
+  const unknown = Object.assign(R.createGame(roster(2), 1, 1), { v: 99 });
   assert.equal(R.apply(unknown, { by: 'idA', type: 'range' }).error, R.NEWER);
+});
+
+// ---- version 2 ----
+// Tanks are listed all first tanks, then all second tanks: with 2 players that is A1, B1, A2, B2.
+const two = n => R.createGame(roster(n), 1, 2);
+const tank = (s, id) => s.players.find(p => p.id === id);
+const put = (s, id, x, y, extra) => Object.assign(tank(s, id), { x, y }, extra);
+const whose = s => s.players[s.turn].id;
+const doIt = (s, type, extra) => act(s, whose(s), type, extra);
+const pass = s => R.applyTurn(s, []).state;
+
+test('v2: two tanks each, on the squares beside their corner; turns go p1 t1, p2 t1, ... then the second tanks', () => {
+  const s = two(4);
+  assert.deepEqual(s.players.map(p => p.id), ['idA/1', 'idB/1', 'idC/1', 'idD/1', 'idA/2', 'idB/2', 'idC/2', 'idD/2']);
+  assert.deepEqual(s.players.map(p => [p.x, p.y]), [[0, 1], [11, 0], [12, 11], [1, 12], [1, 0], [12, 1], [11, 12], [0, 11]]);
+  let t = s;
+  const order = [];
+  for (let i = 0; i < 9; i++) { order.push(whose(t) + ' r' + t.round); t = pass(t); }
+  assert.deepEqual(order, ['idA/1 r1', 'idB/1 r1', 'idC/1 r1', 'idD/1 r1', 'idA/2 r1', 'idB/2 r1', 'idC/2 r1', 'idD/2 r1', 'idA/1 r2']);
+});
+
+test('v2: each tank has its own black stars, at most 6', () => {
+  let s = two(2);
+  assert.deepEqual(s.players.map(p => p.ap), [1, 0, 0, 0]);
+  for (let i = 0; i < 40; i++) s = pass(s);
+  assert.ok(s.players.every(p => p.ap === 6));
+  s = pass(s);
+  put(s, 'idA/1', 6, 6, { ap: 5 });
+  while (whose(s) !== 'idA/1') s = pass(s);
+  assert.equal(tank(s, 'idA/1').ap, 6);                      // the grey zone gives 2, but the limit holds
+});
+
+test('v2: you cannot shoot your own other tank, but you can trade with it', () => {
+  let s = two(2);
+  put(s, 'idA/1', 5, 5, { ap: 3 }); put(s, 'idA/2', 6, 5); put(s, 'idB/1', 5, 6, { hp: 3 });
+  assert.deepEqual(R.inRange(s, 'idA/1').map(t => t.id).sort(), ['idA/2', 'idB/1']);
+  assert.deepEqual(R.shootTargets(s, 'idA/1').map(t => t.id), ['idB/1']);
+  const r = R.apply(s, { by: 'idA/1', type: 'shoot', target: 'idA/2' });
+  assert.equal(r.ok, false); assert.match(r.error, /own tank/);
+  assert.equal(R.apply(s, { by: 'idA/1', type: 'shoot', target: 'idB/1' }).ok, true);
+  assert.equal(R.apply(s, { by: 'idA/1', type: 'trade', target: 'idA/2' }).ok, true);
+});
+
+test('v2: black to your own tank stays black, black to an opponent turns blue, blue stays blue', () => {
+  let s = two(2);
+  put(s, 'idA/1', 5, 5, { ap: 3 }); put(s, 'idA/2', 5, 6); put(s, 'idB/1', 6, 5);
+  s = doIt(s, 'trade', { target: 'idA/2' });
+  assert.deepEqual([tank(s, 'idA/1').ap, tank(s, 'idA/2').ap, tank(s, 'idA/2').blue], [2, 1, 0]);
+  s = doIt(s, 'trade', { target: 'idB/1' });
+  assert.deepEqual([tank(s, 'idA/1').ap, tank(s, 'idB/1').ap, tank(s, 'idB/1').blue], [1, 0, 1]);
+  put(s, 'idA/1', 5, 5, { ap: 0, blue: 2 });
+  s = doIt(s, 'trade', { target: 'idA/2' });
+  s = doIt(s, 'trade', { target: 'idB/1' });
+  assert.deepEqual([tank(s, 'idA/1').blue, tank(s, 'idA/2').blue, tank(s, 'idB/1').blue], [0, 1, 2]);
+});
+
+test('v2: black stars are spent first; blue ones work for any action and are not capped', () => {
+  let s = two(2);
+  put(s, 'idA/1', 5, 5, { ap: 1, blue: 9 });
+  s = doIt(s, 'range');
+  assert.deepEqual([tank(s, 'idA/1').ap, tank(s, 'idA/1').blue], [0, 9]);
+  s = doIt(s, 'range');
+  assert.deepEqual([tank(s, 'idA/1').ap, tank(s, 'idA/1').blue], [0, 8]);
+});
+
+test('v2: you cannot give your own tank a black star it has no room for', () => {
+  const s = two(2);
+  put(s, 'idA/1', 5, 5, { ap: 2, blue: 1 }); put(s, 'idA/2', 5, 6, { ap: 6 }); put(s, 'idB/1', 6, 5, { ap: 6 });
+  assert.match(R.apply(s, { by: 'idA/1', type: 'trade', target: 'idA/2' }).error, /already has 6 black/);
+  const t = doIt(s, 'trade', { target: 'idB/1' });           // an opponent gets a blue one, so their limit does not matter
+  assert.equal(tank(t, 'idB/1').blue, 1);
+  put(s, 'idA/1', 5, 5, { ap: 0, blue: 1 });                 // and a blue star is not limited
+  assert.equal(tank(doIt(s, 'trade', { target: 'idA/2' }), 'idA/2').blue, 1);
+});
+
+test('v2: detonate is free, destroys that tank and damages every tank one square away', () => {
+  let s = two(2);
+  put(s, 'idA/1', 5, 5, { ap: 0 }); put(s, 'idA/2', 5, 6); put(s, 'idB/1', 6, 5, { hp: 1 }); put(s, 'idB/2', 6, 6);
+  s = doIt(s, 'detonate');
+  assert.deepEqual(s.players.map(p => [p.id, p.hp, p.alive]), [['idA/1', 0, false], ['idB/1', 0, false], ['idA/2', 2, true], ['idB/2', 3, true]]);
+  assert.equal(tank(s, 'idA/1').diedAt, tank(s, 'idB/1').diedAt);
+  assert.match(R.apply(s, { by: 'idA/1', type: 'range' }).error, /destroyed/);
+  assert.equal(whose(pass(s)), 'idA/2');                     // the dead tanks are skipped
+  assert.equal(R.apply(R.createGame(roster(2), 1, 1), { by: 'idA', type: 'detonate' }).ok, false);   // not in version 1
+});
+
+test('v2: a player is out when both tanks are; the last player standing wins', () => {
+  let s = two(3);
+  put(s, 'idA/1', 5, 5); put(s, 'idB/1', 5, 6, { hp: 1 }); put(s, 'idB/2', 6, 5, { hp: 1 });
+  put(s, 'idC/1', 9, 9, { hp: 1 }); put(s, 'idC/2', 9, 10, { hp: 1 });
+  s = doIt(s, 'shoot', { target: 'idB/1' });
+  assert.equal(R.placement(s, 'idB'), null);                 // one tank left
+  s = doIt(s, 'detonate');
+  assert.equal(R.placement(s, 'idB'), 3);
+  assert.equal(R.placement(s, 'idA'), null);                 // A still has a tank
+  s = pass(s);                                               // B is out: C's first tank is next
+  assert.equal(whose(s), 'idC/1');
+  s = doIt(s, 'detonate');                                   // takes C's own second tank with it
+  assert.equal(s.phase, 'over');
+  assert.equal(s.winner, 'idA');
+  assert.deepEqual(['idA', 'idB', 'idC'].map(id => R.placement(s, id)), [1, 3, 2]);
+});
+
+test('v2: if one blast takes the last tanks of everyone left, it is a draw', () => {
+  let s = two(2);
+  put(s, 'idA/1', 5, 5); put(s, 'idB/1', 5, 6, { hp: 1 });
+  Object.assign(tank(s, 'idA/2'), { alive: false, hp: 0, diedAt: 1 }); Object.assign(tank(s, 'idB/2'), { alive: false, hp: 0, diedAt: 2 }); s.deaths = 2;
+  s = doIt(s, 'detonate');
+  assert.equal(s.phase, 'over');
+  assert.equal(s.winner, null);
+  assert.deepEqual(['idA', 'idB'].map(id => R.placement(s, id)), [1, 1]);
+  assert.equal(s.history[s.history.length - 1][1], 'z');
+});
+
+// A random but legal version 2 game. Tanks start bunched up, so there is plenty of contact.
+function randomGame2(seed, players, bunched = true) {
+  let n = seed;
+  const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  let s = two(players);
+  if (bunched) {
+    s.players.forEach((p, i) => { p.x = 3 + (i % 4) * 2; p.y = 4 + Math.floor(i / 4) * 2; });
+    s.base = R.snapshot(s);                                  // where the log starts
+  }
+  const seen = [];
+  for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
+    let acted = false;
+    while (s.phase === 'playing' && s.players[s.turn].alive && rnd() < 0.8) {
+      const me = s.players[s.turn], stars = R.starsOf(me), targets = R.inRange(s, me.id);
+      const open = R.shootTargets(s, me.id).filter(t => !s.shot.includes(t.id)), tradable = targets.filter(t => !R.tradeProblem(s, me, t));
+      const moves = R.moveTargets(s, me.id), roll = rnd();
+      let a = null;
+      if (roll < 0.04) a = { type: 'detonate' };
+      else if (!stars) break;
+      else if (open.length && roll < 0.4) a = { type: 'shoot', target: pick(open).id };
+      else if (tradable.length && roll < 0.6) a = { type: 'trade', target: pick(tradable).id };
+      else if (roll < 0.65) a = { type: 'range' };
+      else if (moves.length) { const c = pick(moves); a = { type: 'move', to: { x: c.x, y: c.y } }; }
+      else break;
+      s = doIt(s, a.type, a);
+      acted = true;
+      seen[s.history.length - 1] = s;
+    }
+    if (s.phase === 'playing') {
+      s = R.apply(s, { by: whose(s), type: 'end', pass: !acted }).state;
+      if (!acted) seen[s.history.length - 1] = s;
+    }
+  }
+  return { final: s, seen };
+}
+const view2 = s => ({ round: s.round, turn: s.turn, phase: s.phase, winner: s.winner, players: s.players.map(p => [p.x, p.y, p.hp, p.range, p.ap, p.blue, p.alive, p.facing || 0]) });
+
+test('v2: looking back matches the board after every entry, across random games', () => {
+  let checked = 0, finished = 0, kinds = new Set();
+  for (let seed = 1; seed <= 150; seed++) {
+    const { final, seen } = randomGame2(seed, 2 + seed % 3, seed % 5 !== 0);
+    if (final.phase === 'over') finished++;
+    final.history.forEach(e => kinds.add(e[1]));
+    seen.forEach((then, i) => {
+      if (!then) return;
+      const next = final.history[i + 1];
+      if (next && 'kwz'.includes(next[1])) return;            // same moment as the entries that follow
+      const got = view2(R.rewind(final, i)), want = view2(then);
+      if (final.history[i][1] === 'p') { delete got.turn; delete want.turn; delete got.round; delete want.round; got.players = want.players = null; }
+      assert.deepEqual(got, want, `seed ${seed}, entry ${i} ${JSON.stringify(final.history[i])}`);
+      checked++;
+    });
+  }
+  assert.ok(checked > 2000 && finished > 30, `checked ${checked}, finished ${finished}`);
+  assert.equal([...kinds].sort().join(''), 'dkmprstwz'.split('').filter(k => kinds.has(k)).sort().join(''));
+  for (const k of 'dkmprstw') assert.ok(kinds.has(k), 'no ' + k);
+});
+
+test('v2: looking back still works after a very long log has been trimmed', () => {
+  let s = two(2);
+  for (let i = 0; i < 1100; i++) s = R.applyTurn(s, s.players[s.turn].ap >= 2 && i % 3 === 0 ? [{ by: whose(s), type: 'range' }] : []).state;
+  assert.ok(s.history.length <= 1000 && s.base);
+  const last = R.rewind(s, s.history.length - 1);
+  assert.deepEqual(last.players.map(p => [p.range, p.alive]), s.players.map(p => [p.range, p.alive]));
+  assert.ok(R.rewind(s, 0));
 });
 
 console.log(`\n${passed} passed`);

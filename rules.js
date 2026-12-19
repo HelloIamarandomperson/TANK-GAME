@@ -1,4 +1,4 @@
-// Tank Tactics v1 rules engine. Pure functions, no DOM and no network, so it can
+// Tank Tactics rules engine (versions 1 and 2). Pure functions, no DOM and no network, so it can
 // be unit tested with `node rules.test.js` and shared by every client.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -16,6 +16,8 @@
   // Spawn cells by turn order: the four corner squares, clockwise from the top-left.
   // (A tank's colour is the player's own choice and has no effect on where it starts.)
   const SPAWNS = [[0, 0], [12, 0], [12, 12], [0, 12]];
+  // Version 2: each player's two tanks start on the two squares beside their corner (first, second clockwise).
+  const SPAWNS2 = [[[0, 1], [1, 0]], [[11, 0], [12, 1]], [[12, 11], [11, 12]], [[1, 12], [0, 11]]];
   const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];   // adjacent = orthogonal
 
   const NO_AP = 'You have no action points left.';
@@ -27,9 +29,12 @@
   //   1. add 1 to VERSION and give RULESETS a new entry, leaving the older entries exactly as they are;
   //   2. wherever behaviour differs, choose by the game's version (rulesOf), in apply, rewind, replay.js and ui.js;
   //   3. keep the old version 1 replay in replay.test.js passing, and add one for the new version.
-  const VERSION = 1;
+  const VERSION = 2;                          // what new games are started with
   const RULESETS = {
-    1: { turnAp: 1, greyAp: 2 }               // AP gained at the start of a turn: normally, and in the grey zone
+    // turnAp / greyAp: stars gained at the start of a turn, normally and in the grey zone. tanks: per player.
+    // maxBlack: the most black stars one tank can hold. detonate: whether tanks can blow themselves up.
+    1: { turnAp: 1, greyAp: 2, tanks: 1 },
+    2: { turnAp: 1, greyAp: 2, tanks: 2, maxBlack: 6, detonate: true }
   };
   const NEWER = 'This needs a newer version of the game. Refresh the page.';
 
@@ -41,6 +46,8 @@
   const byId = (s, id) => s.players.find(p => p.id === id);
   const versionOf = s => s.v || 1;            // games from before versions were recorded are version 1
   const rulesOf = s => RULESETS[versionOf(s)];
+  const ownerOf = p => p.owner || p.id;       // whose tank it is (in version 1 a player is one tank)
+  const starsOf = p => p.ap + (p.blue || 0);  // everything a tank can spend
   const turnAp = (s, p) => (inGrey(p.x, p.y) ? rulesOf(s).greyAp : rulesOf(s).turnAp);
   const fail = error => ({ ok: false, error });
 
@@ -50,28 +57,35 @@
     return Math.round(Math.atan2(-dx, dy) * 180 / Math.PI);
   }
 
-  function createGame(roster, startedAt) {
+  // In version 1 a player is one tank. In version 2 `players` holds every tank, all first tanks then all second
+  // tanks, so that going round the list is the turn order; `owner` says whose it is.
+  function createGame(roster, startedAt, version = VERSION) {
     if (!roster || roster.length < 2) throw new Error('Need at least 2 players');
-    const players = roster.slice(0, 4).map((r, i) => {
-      const [x, y] = SPAWNS[i];
-      return {
-        id: r.id, name: r.name, color: r.color || COLORS[i],
-        x, y, hp: MAX_HP, range: START_RANGE, ap: 0,
-        alive: true, diedAt: 0, facing: facingTo(6 - x, 6 - y)
-      };
-    });
+    const rules = RULESETS[version], seats = roster.slice(0, 4), players = [];
+    for (let t = 0; t < rules.tanks; t++) {
+      seats.forEach((r, i) => {
+        const [x, y] = rules.tanks === 1 ? SPAWNS[i] : SPAWNS2[i][t];
+        const tank = {
+          id: r.id, name: r.name, color: r.color || COLORS[i],
+          x, y, hp: MAX_HP, range: START_RANGE, ap: 0,
+          alive: true, diedAt: 0, facing: facingTo(6 - x, 6 - y)
+        };
+        if (rules.tanks > 1) Object.assign(tank, { id: r.id + '/' + (t + 1), owner: r.id, num: t + 1, blue: 0 });
+        players.push(tank);
+      });
+    }
     const s = {
-      v: VERSION, startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
+      v: version, startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
       round: 1, turn: 0, players, shot: [], deaths: 0, winner: null, ev: [], history: []
     };
     startTurn(s);
     return s;
   }
 
-  // Start of a turn: gain AP, more when standing in the grey zone.
+  // Start of a turn: gain stars, more when standing in the grey zone, up to the black star limit.
   function startTurn(s) {
     const p = s.players[s.turn];
-    p.ap += turnAp(s, p);
+    p.ap = Math.min(rulesOf(s).maxBlack || Infinity, p.ap + turnAp(s, p));
     s.shot = [];
   }
 
@@ -125,12 +139,19 @@
     return s.players.filter(p => p.alive && p.id !== id && dist(me, p) <= me.range);
   }
 
+  // Tanks in range that `id` may shoot: never the same player's other tank.
+  function shootTargets(s, id) {
+    const me = byId(s, id);
+    return inRange(s, id).filter(t => ownerOf(t) !== ownerOf(me));
+  }
+
   // The log of the whole game, kept in the state so everyone (also someone returning weeks later) has it.
   // Each entry is small, [round, kind, seat, ...], because the state is sent as one message:
   //   'm' moved ([x, y, x, y, ...] the squares visited, then only if it applies: seats whose range it
   //       moved into, 1 if it moved into the grey area). Back-to-back moves in a turn are one entry.
   //   's' shot (target seat, x, y)   't' gave 1 AP (target seat, x, y)   'r' range (new range)
   //   'k' destroyed (x, y)   'w' won   'p' passed (committed without acting)
+  // Version 2 adds: 't' ends with 1 if a blue star arrived; 'd' detonated (x, y, seats damaged); 'z' a draw.
   const LOG_LIMIT = 1000;               // oldest entries are dropped beyond this
 
   function record(s, ev, action, round, turn) {
@@ -145,8 +166,9 @@
         const start = { x: path[0], y: path[1] };
         // ranges it started outside and ends inside (nobody else moved meanwhile, so s is still right)
         const into = [];
+        const mover = byId(s, e.id);
         s.players.forEach((p, i) => {
-          if (p.alive && p.id !== e.id && dist(p, start) > p.range && dist(p, e.to) <= p.range) into.push(i);
+          if (p.alive && ownerOf(p) !== ownerOf(mover) && dist(p, start) > p.range && dist(p, e.to) <= p.range) into.push(i);
         });
         const grey = !inGrey(start.x, start.y) && inGrey(e.to.x, e.to.y) ? 1 : 0;
         const entry = [round, 'm', seat(e.id), path];
@@ -155,71 +177,111 @@
         else log.push(entry);
       }
       else if (e.t === 'shoot') log.push([round, 's', seat(e.from), seat(e.to), e.x, e.y]);
-      else if (e.t === 'trade') log.push([round, 't', seat(e.from), seat(e.to), e.x, e.y]);
+      else if (e.t === 'trade') log.push([round, 't', seat(e.from), seat(e.to), e.x, e.y].concat(e.blue === undefined ? [] : e.blue));
+      else if (e.t === 'detonate') log.push([round, 'd', seat(e.id), e.x, e.y, e.hit.map(seat)]);
       else if (e.t === 'range') log.push([round, 'r', seat(e.id), e.range]);
       else if (e.t === 'kill') log.push([round, 'k', seat(e.id), e.x, e.y]);
-      else if (e.t === 'win') log.push([round, 'w', seat(e.id)]);
+      else if (e.t === 'win') log.push([round, 'w', s.players.findIndex(p => p.alive && ownerOf(p) === e.id)]);
+      else if (e.t === 'draw') log.push([round, 'z', turn]);
     }
     if (action.type === 'end' && action.pass) log.push([round, 'p', turn]);
     if (action.type === 'end' && log.length > LOG_LIMIT) {
-      log.splice(0, log.length - LOG_LIMIT);
-      while (log[0] && log[0][1] === 'k') log.shift();    // never start on a 'k' whose shot has been dropped
+      if (versionOf(s) === 1) {
+        log.splice(0, log.length - LOG_LIMIT);
+        while (log[0] && log[0][1] === 'k') log.shift();    // never start on a 'k' whose shot has been dropped
+      } else {
+        // version 2 replays forwards, so keep the board as it was where the log now starts
+        const cut = momentEnd(log, log.length - LOG_LIMIT - 1) + 1;
+        s.base = snapshot(replayOn(startOf(s), log.slice(0, cut)));
+        log.splice(0, cut);
+      }
     }
   }
 
-  // action: { by, type: 'move'|'shoot'|'trade'|'range'|'end', to?, target?, pass? }
+  // Black stars are always spent first. Returns true if it took a blue one.
+  function spend(p) {
+    if (p.ap > 0) { p.ap--; return false; }
+    p.blue--;
+    return true;
+  }
+
+  // Destroy these tanks at the same moment (so they share a ranking), then see whether the game is over.
+  function destroy(s, tanks, ev) {
+    if (!tanks.length) return;
+    const moment = ++s.deaths;
+    for (const t of tanks) {
+      t.alive = false;
+      t.hp = 0;
+      t.diedAt = moment;
+      ev.push({ t: 'kill', id: t.id, x: t.x, y: t.y });
+    }
+    const left = [...new Set(s.players.filter(p => p.alive).map(ownerOf))];
+    if (left.length > 1) return;
+    s.phase = 'over';
+    s.winner = left[0] || null;              // nobody left: a draw
+    ev.push(left.length ? { t: 'win', id: s.winner } : { t: 'draw' });
+  }
+
+  // action: { by, type: 'move'|'shoot'|'trade'|'range'|'detonate'|'end', to?, target?, pass? }
   function apply(s, action) {
-    if (!rulesOf(s)) return fail(NEWER);
+    const rules = rulesOf(s);
+    if (!rules) return fail(NEWER);
     if (s.phase !== 'playing') return fail('The game is over.');
     if (action.by !== s.players[s.turn].id) return fail('It is not your turn.');
     const n = clone(s);
     const me = n.players[n.turn];
     const ev = [];
+    const stars = me.ap + (me.blue || 0);
 
     if (action.type === 'end') {
       endTurn(n, ev);
+    } else if (!me.alive) {
+      return fail('That tank has been destroyed.');
     } else if (action.type === 'move') {
-      if (me.ap < 1) return fail(NO_AP);
+      if (stars < 1) return fail(NO_AP);
       const to = action.to || {};
       const t = moveTargets(n, me.id).find(c => c.x === to.x && c.y === to.y);
       if (!t) return fail('You cannot move there.');
-      me.ap--;                                // moving never turns the gun
+      spend(me);                              // moving never turns the gun
       ev.push({ t: 'move', id: me.id, from: { x: me.x, y: me.y }, to: { x: t.x, y: t.y } });
       me.x = t.x; me.y = t.y;
     } else if (action.type === 'shoot' || action.type === 'trade') {
-      if (me.ap < 1) return fail(NO_AP);
+      if (stars < 1) return fail(NO_AP);
       const t = byId(n, action.target);
       if (!t || t.id === me.id || !t.alive) return fail('Pick another living tank.');
       if (dist(me, t) > me.range) return fail('That tank is out of range.');
-      me.ap--;
+      if (action.type === 'shoot' && ownerOf(t) === ownerOf(me)) return fail('You cannot shoot your own tank.');
       if (action.type === 'trade') {
-        t.ap++;
-        ev.push({ t: 'trade', from: me.id, to: t.id, x: t.x, y: t.y });
+        const problem = tradeProblem(n, me, t);
+        if (problem) return fail(problem);
+        const gaveBlue = spend(me);
+        const event = { t: 'trade', from: me.id, to: t.id, x: t.x, y: t.y };
+        if (!rules.maxBlack) t.ap++;
+        // blue stays blue; black stays black between your own tanks and turns blue going to an opponent
+        else if (!gaveBlue && ownerOf(t) === ownerOf(me)) { t.ap++; event.blue = 0; }
+        else { t.blue++; event.blue = 1; }
+        ev.push(event);
       } else {
         if (n.shot.includes(t.id)) return fail('You already shot that tank this turn.');
+        spend(me);
         n.shot.push(t.id);
         me.facing = facingTo(t.x - me.x, t.y - me.y);   // the gun points at what it last shot
         t.hp--;
         const killed = t.hp <= 0;
         ev.push({ t: 'shoot', from: me.id, to: t.id, x: t.x, y: t.y, hp: t.hp, killed });
-        if (killed) {
-          t.alive = false;
-          t.hp = 0;
-          t.diedAt = ++n.deaths;
-          ev.push({ t: 'kill', id: t.id, x: t.x, y: t.y });
-          const left = n.players.filter(p => p.alive);
-          if (left.length === 1) {
-            n.phase = 'over';
-            n.winner = left[0].id;
-            ev.push({ t: 'win', id: n.winner });
-          }
-        }
+        if (killed) destroy(n, [t], ev);
       }
     } else if (action.type === 'range') {
-      if (me.ap < 1) return fail(NO_AP);
-      me.ap--;
+      if (stars < 1) return fail(NO_AP);
+      spend(me);
       me.range++;
       ev.push({ t: 'range', id: me.id, range: me.range });
+    } else if (action.type === 'detonate' && rules.detonate) {
+      // free: the tank is lost, and every tank one square up, down, left or right takes 1 damage
+      const hit = n.players.filter(p => p.alive && dist(me, p) === 1);
+      for (const t of hit) t.hp--;
+      ev.push({ t: 'detonate', id: me.id, x: me.x, y: me.y, hit: hit.map(t => t.id) });
+      destroy(n, [me].concat(hit.filter(t => t.hp <= 0)), ev);
     } else {
       return fail('Unknown action.');
     }
@@ -228,6 +290,12 @@
     n.seq++;
     n.ev = ev;
     return { ok: true, state: n, events: ev };
+  }
+
+  // Why `me` cannot give `t` a star, or '' if it can.
+  function tradeProblem(s, me, t) {
+    const max = rulesOf(s).maxBlack;
+    return max && me.ap > 0 && ownerOf(t) === ownerOf(me) && t.ap >= max ? `That tank already has ${max} black stars.` : '';
   }
 
   // A turn is drafted, not played action by action. preview() shows the turn so far with the same
@@ -264,14 +332,18 @@
     return { ok: true, state: out, events };
   }
 
-  // Final placement, or null while a tank has no placement yet. Living tanks are not ranked.
-  // Destroyed tanks place by how long they lasted (first out is last); the winner is 1st once the game ends.
+  // A player's final placement, or null while they have none yet. Players still in the game are not ranked.
+  // Eliminated players place by when their last tank died (first out is last; the same blast is a tie);
+  // the winner is 1st once the game ends.
   function placement(s, id) {
-    const p = byId(s, id);
-    if (!p) return null;
-    if (!p.alive) return s.players.length - p.diedAt + 1;
-    if (s.phase === 'over' && s.winner === id) return 1;
-    return null;
+    const out = new Map();                   // player -> when they went out, Infinity while still in
+    for (const p of s.players) {
+      const k = ownerOf(p);
+      out.set(k, Math.max(out.get(k) || 0, p.alive ? Infinity : p.diedAt));
+    }
+    if (!out.has(id)) return null;
+    if (out.get(id) === Infinity) return s.phase === 'over' && s.winner === id ? 1 : null;
+    return 1 + [...out.values()].filter(when => when > out.get(id)).length;
   }
 
   function ordinal(n) {
@@ -296,19 +368,71 @@
   // Who was acting when entry i was logged ('k' names the victim; the actor is whoever fired before it).
   const actorOf = (log, i) => log[i][1] === 'k' ? actorOf(log, i - 1) : log[i][2];
 
-  // A shot, the destruction it causes and the win that follows are one moment.
+  // A shot or blast, the destruction it causes and the result that follows are one moment.
+  const OUTCOMES = ['k', 'w', 'z'];
   function momentEnd(log, i) {
-    while (log[i + 1] && (log[i + 1][1] === 'k' || log[i + 1][1] === 'w')) i++;
+    while (log[i + 1] && OUTCOMES.includes(log[i + 1][1])) i++;
     return i;
   }
 
-  // The game as it was just after log entry `index`, rebuilt by undoing the later entries one at a time
+  // ---- version 2 looks back by playing the log forwards again ----
+  // The players, as a roster, from the tank list.
+  const rosterOf = s => [...new Map(s.players.map(p => [ownerOf(p), { id: ownerOf(p), name: p.name, color: p.color }])).values()];
+
+  // Everything that changes during a game, for keeping as the point the log starts from.
+  const snapshot = s => ({
+    round: s.round, turn: s.turn, deaths: s.deaths, shot: s.shot.map(id => s.players.findIndex(p => p.id === id)),
+    tanks: s.players.map(p => [p.x, p.y, p.hp, p.range, p.ap, p.blue, p.alive ? 1 : 0, p.diedAt, p.facing])
+  });
+
+  // The board where the log begins: a new game, unless the oldest entries have been dropped.
+  function startOf(state) {
+    const s = createGame(rosterOf(state), state.startedAt, versionOf(state));
+    const b = state.base;
+    if (!b) return s;
+    b.tanks.forEach((row, i) => {
+      const [x, y, hp, range, ap, blue, alive, diedAt, facing] = row;
+      Object.assign(s.players[i], { x, y, hp, range, ap, blue, alive: !!alive, diedAt, facing });
+    });
+    return Object.assign(s, { round: b.round, turn: b.turn, deaths: b.deaths, shot: b.shot.map(i => s.players[i].id) });
+  }
+
+  // Play log entries on a board with the same rules that wrote them. Throws if they do not fit it.
+  function replayOn(start, entries) {
+    let s = start;
+    const run = action => {
+      const r = apply(s, Object.assign({ by: s.players[s.turn].id }, action));
+      if (!r.ok) throw new Error('The log does not fit the board: ' + r.error);
+      s = r.state;
+      s.history = [];                        // not needed here, and copying it each time is slow
+    };
+    for (const [round, kind, seat, a, b] of entries) {
+      if (OUTCOMES.includes(kind)) continue;             // these follow by themselves
+      for (let guard = 0; s.round !== round || s.turn !== seat; guard++) {
+        if (guard > s.players.length) throw new Error('The log does not fit the board: wrong turn order.');
+        run({ type: 'end' });
+      }
+      const other = () => s.players[a].id;
+      if (kind === 'm') for (let i = 2; i < a.length; i += 2) run({ type: 'move', to: { x: a[i], y: a[i + 1] } });
+      else if (kind === 's') run({ type: 'shoot', target: other() });
+      else if (kind === 't') run({ type: 'trade', target: other() });
+      else if (kind === 'r') run({ type: 'range' });
+      else if (kind === 'd') run({ type: 'detonate' });
+    }
+    return s;
+  }
+
+  // The game as it was just after log entry `index`. Version 1 is rebuilt by undoing the later entries one at a time
   // from where the game is now. So nothing extra has to be saved, and it also works when the log
   // only starts part way through a game.
   function rewind(state, index) {
     const log = state.history || [];
     if (!log[index]) return state;
     index = momentEnd(log, index);
+    if (versionOf(state) > 1) {
+      const then = replayOn(startOf(state), log.slice(0, index + 1));
+      return Object.assign(then, { seq: state.seq, history: log.slice(0, index + 1), shot: [], ev: [] });
+    }
     const s = clone(state);
     const turnGain = p => turnAp(state, p);
 
@@ -365,8 +489,8 @@
   }
 
   return {
-    VERSION, RULESETS, NEWER, versionOf,
-    BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS,
+    VERSION, RULESETS, NEWER, versionOf, rulesOf, ownerOf, starsOf, rosterOf, snapshot, tradeProblem, shootTargets,
+    BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS, SPAWNS2,
     dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
   };
 });

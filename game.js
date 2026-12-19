@@ -67,15 +67,16 @@
 
   const shown = () => view || st;      // what is drawn: the draft if there is one
   const cur = () => st && st.players[st.turn];
-  const iAmPlayer = () => !!(st && st.players.some(p => p.id === myId));
-  const canAct = () => !!(!outdated && st && st.phase === 'playing' && (LOCAL || cur().id === myId));
+  // myId is a player; in version 2 each player owns two of the tanks in st.players.
+  const iAmPlayer = () => !!(st && st.players.some(p => Rules.ownerOf(p) === myId));
+  const canAct = () => !!(!outdated && st && st.phase === 'playing' && (LOCAL || Rules.ownerOf(cur()) === myId));
 
   function ctx() {
     const c = cur();
     return {
       room, mode, message, offline, outdated, copied, isLocal: LOCAL,
       canShare: !!(st && st.history && st.history.length),
-      myId: LOCAL ? (c && c.id) : myId,
+      myId: LOCAL ? (c && Rules.ownerOf(c)) : myId,
       canAct: canAct() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
       draft: pending.length, redo: redone.length,
       draftLog: view ? view.history.length - (st.history || []).length : 0,
@@ -95,10 +96,9 @@
     const v = shown();
     if (!v || v.phase !== 'playing') return false;
     const c = v.players[v.turn];
-    if (c.ap < 1) return false;
+    if (!c.alive || Rules.starsOf(c) < 1) return false;
     if (m === 'move') return true;
-    const targets = Rules.inRange(v, c.id);
-    return m === 'trade' ? targets.length > 0 : targets.some(t => !v.shot.includes(t.id));
+    return (m === 'trade' ? Rules.inRange(v, c.id) : Rules.shootTargets(v, c.id)).some(t => (m === 'trade' ? !Rules.tradeProblem(v, c, t) : !v.shot.includes(t.id)));
   }
 
   function adopt(s, mine) {
@@ -124,7 +124,9 @@
   function showOver() {
     const box = $('over');
     if (st && st.phase === 'over' && !overDismissed) {
-      $('overTitle').textContent = `${Rules.byId(st, st.winner).name} wins!`;
+      const champion = st.players.find(p => Rules.ownerOf(p) === st.winner);
+      $('overTitle').textContent = champion ? `${champion.name} wins!` : 'Draw!';
+      $('overSub').textContent = champion ? 'Last one standing.' : 'Nobody is left standing.';
       $('againBtn').hidden = !(LOCAL || iAmPlayer());
       box.hidden = false;
     } else {
@@ -223,7 +225,7 @@
     if (id === 'undo') { undo(); return; }
     if (id === 'redo') { redo(); return; }
     if (id === 'commit') { commit(); return; }
-    if (id === 'range') { perform({ type: 'range' }); return; }
+    if (id === 'range' || id === 'detonate') { perform({ type: id }); return; }
     mode = mode === id ? null : id;              // move / shoot / trade toggle a targeting mode
     message = '';
     render();
@@ -238,7 +240,7 @@
   });
   // An uncommitted draft only exists in this page, so warn before it is thrown away.
   window.addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
-  $('againBtn').onclick = () => startGame(st.players.map(p => ({ id: p.id, name: p.name, color: p.color })));
+  $('againBtn').onclick = () => startGame(Rules.rosterOf(st));
   $('shareBtn').onclick = copyReplay;
   $('closeBtn').onclick = () => { overDismissed = true; showOver(); };
   $('watchBtn').onclick = () => { $('claim').hidden = true; };
@@ -365,12 +367,13 @@
     if (box.hidden || !st) return;
     const list = $('claimList');
     list.innerHTML = '';
-    for (const p of st.players) {
+    for (const p of Rules.rosterOf(st)) {
       const b = document.createElement('button');
       const online = present.has(p.id) && p.id !== myId;
       b.innerHTML = `<span>${UI.tankChip(p.color, 36)}</span><span class="tag" style="background:${UI.TANK[p.color].tag}"></span><em></em>`;
       b.querySelector('.tag').textContent = p.name;
-      b.querySelector('em').textContent = !p.alive ? 'eliminated' : online ? 'online now' : '';
+      const alive = st.players.some(t => t.alive && Rules.ownerOf(t) === p.id);
+      b.querySelector('em').textContent = !alive ? 'eliminated' : online ? 'online now' : '';
       b.disabled = online;
       b.onclick = () => claimSeat(p.id);
       list.appendChild(b);
@@ -382,7 +385,7 @@
     claimAsked = true;
     // Same name as exactly one seat that nobody is sitting in: that is you, no questions asked.
     const me = myName.trim().toLowerCase();
-    const same = st.players.filter(p => p.name.toLowerCase() === me && !present.has(p.id));
+    const same = Rules.rosterOf(st).filter(p => p.name.toLowerCase() === me && !present.has(p.id));
     if (same.length === 1) { claimSeat(same[0].id); return; }
     $('claim').hidden = false;
     renderClaim();

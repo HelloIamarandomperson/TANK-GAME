@@ -11,23 +11,31 @@ async function test(name, fn) {
   catch (e) { console.error('FAIL ' + name + '\n' + e.stack); process.exitCode = 1; }
 }
 
-// A random but legal game.
-function randomGame(seed, players) {
+// A random but legal game. Tanks drift towards the middle, so that they meet.
+function randomGame(seed, players, version = R.VERSION) {
   let n = seed;
   const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
   const pick = a => a[Math.floor(rnd() * a.length)];
-  let s = R.createGame(['Ann', 'Bo', 'Cy', 'Di'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x })), 1700000000000 + seed);
-  for (let turns = 0; s.phase === 'playing' && turns < 150; turns++) {
+  const roster = ['Ann', 'Bo', 'Cy', 'Di'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x }));
+  let s = R.createGame(roster, 1700000000000 + seed, version);
+  for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
     const acts = [];
     let d = s;
-    while (d.phase === 'playing' && d.players[d.turn].ap > 0 && rnd() < 0.75) {
-      const me = d.players[d.turn], targets = R.inRange(d, me.id), open = targets.filter(t => !d.shot.includes(t.id));
-      const roll = rnd(), moves = R.moveTargets(d, me.id);
+    while (d.phase === 'playing' && d.players[d.turn].alive && rnd() < 0.8) {
+      const me = d.players[d.turn], stars = R.starsOf(me), targets = R.inRange(d, me.id);
+      const open = R.shootTargets(d, me.id).filter(t => !d.shot.includes(t.id)), tradable = targets.filter(t => !R.tradeProblem(d, me, t));
+      const moves = R.moveTargets(d, me.id), toMiddle = c => Math.abs(c.x - 6) + Math.abs(c.y - 6);
+      const roll = rnd();
       let a;
-      if (open.length && roll < 0.4) a = { type: 'shoot', target: pick(open).id };
-      else if (targets.length && roll < 0.5) a = { type: 'trade', target: pick(targets).id };
+      if (version > 1 && roll < 0.03 && turns > 20) a = { type: 'detonate' };
+      else if (!stars) break;
+      else if (open.length && roll < 0.4) a = { type: 'shoot', target: pick(open).id };
+      else if (tradable.length && roll < 0.55) a = { type: 'trade', target: pick(tradable).id };
       else if (roll < 0.6 || !moves.length) a = { type: 'range' };
-      else { const c = pick(moves); a = { type: 'move', to: { x: c.x, y: c.y } }; }
+      else {
+        const c = rnd() < 0.6 ? moves.slice().sort((x, y) => toMiddle(x) - toMiddle(y))[Math.floor(rnd() * 3)] || moves[0] : pick(moves);
+        a = { type: 'move', to: { x: c.x, y: c.y } };
+      }
       a.by = me.id;
       d = R.apply(d, a).state;
       acts.push(a);
@@ -40,19 +48,25 @@ function randomGame(seed, players) {
 const fakeStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
 const code = obj => 'TTR1:' + zlib.deflateRawSync(JSON.stringify(obj)).toString('base64');
 // what a replay shows at one step, ignoring seat ids
-const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.players.map(p => [p.name, p.color, p.x, p.y, p.hp, p.range, p.ap, p.alive, p.facing || 0]) });
+const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.players.map(p => [p.name, p.color, p.x, p.y, p.hp, p.range, p.ap, p.blue || 0, p.alive, p.facing || 0]) });
+const fingerprint = game => crypto.createHash('sha256').update(JSON.stringify(Replay.steps(game.history).map(i => {
+  const s = R.rewind(game, i);
+  return [s.round, s.turn, s.phase, s.players.map(p => [p.x, p.y, p.hp, p.range, p.ap, p.blue, p.alive, p.facing || 0])];
+}))).digest('hex');
+const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
 
 (async () => {
   const lengths = [];
   await test('a copied game comes back the same at every step', async () => {
     for (let seed = 1; seed <= 100; seed++) {
-      const game = randomGame(seed, 2 + seed % 3);
+      const game = randomGame(seed, 2 + seed % 3, 1 + seed % 2);
       if (!game.history.length) continue;
       const text = await Replay.pack(game);
       lengths.push(text.length);
       const back = await Replay.unpack(text);
       assert.deepEqual(back.history, game.history, 'seed ' + seed);
-      assert.equal(back.players.findIndex(p => p.id === back.winner), game.players.findIndex(p => p.id === game.winner));
+      assert.equal(winnerSeat(back), winnerSeat(game));
+      assert.equal(back.v, game.v);
       for (const i of Replay.steps(game.history)) assert.deepEqual(board(R.rewind(back, i)), board(R.rewind(game, i)), `seed ${seed}, step ${i}`);
     }
   });
@@ -70,7 +84,8 @@ const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.p
 
   await test('broken, cut off or made-up codes are refused', async () => {
     const good = await Replay.pack(randomGame(5, 4));
-    const base = () => Replay.compact(randomGame(5, 4));
+    const base = () => Replay.compact(randomGame(5, 4, 1));
+    const base2 = () => Replay.compact(randomGame(5, 4, 2));
     const bad = ['', 'hello', good.slice(0, good.length / 2), code(null), code({}),
       code(Object.assign(base(), { u: 7 })),
       code(Object.assign(base(), { h: [] })),
@@ -78,7 +93,11 @@ const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.p
       code(Object.assign(base(), { h: [[1, 'z', 0]] })),
       code(Object.assign(base(), { h: [[1, 'm', 0, [1, 2, 3]]] })),
       code(Object.assign(base(), { p: base().p.map(p => [p[0], 'red"><img src=x>', ...p.slice(2)]) })),
-      code({ pad: 'x'.repeat(2e6) })];
+      code({ pad: 'x'.repeat(2e6) }),
+      code(Object.assign(base2(), { p: base2().p.slice(1) })),                        // a tank short
+      code(Object.assign(base2(), { h: [[1, 's', 0, 7, 0, 0]] })),                    // an impossible shot
+      code(Object.assign(base2(), { h: [[9, 'r', 3, 3], [1, 'r', 0, 3]] })),          // turns out of order
+      code(Object.assign(base2(), { b: { round: 1 } }))];
     for (const text of bad) await assert.rejects(Replay.unpack(text), /replay code/, text.slice(0, 40));
   });
 
@@ -119,8 +138,8 @@ const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.p
   });
 
   await test('the version is stored, and a replay from before version numbers counts as version 1', async () => {
-    const game = randomGame(5, 4), data = Replay.compact(game);
-    assert.equal(data.v, R.VERSION);
+    assert.equal(Replay.compact(randomGame(5, 4)).v, R.VERSION);
+    const data = Replay.compact(randomGame(5, 4, 1));
     delete data.v;
     assert.equal((await Replay.unpack(code(data))).v, 1);
   });
@@ -131,6 +150,15 @@ const board = s => ({ round: s.round, turn: s.turn, phase: s.phase, players: s.p
       code({ v: R.VERSION + 1, something: 'laid out differently' }),
       'TTR2:' + Buffer.from('packed some other way').toString('base64')];
     for (const text of newer) await assert.rejects(Replay.unpack(text), { message: R.NEWER }, text.slice(0, 40));
+  });
+
+  // The same for version 2: two tanks each, black and blue stars, detonating. Never update these two either.
+  const V2_CODE = 'TTR1:ZVPLbsMwDPsXnVnA8iNOctt+w/CtBQa0a4OuXTEM+/dBkuN0WA+FTFM0RTvf9EmzB91o5uzsF5Jj0JVmdqA7zQ50oZlBD/3fa8NCcyn0cj4T6OtwOl0ehIQEhwQPB48dxwGuotDrhUDL/bqcDoQJjIAIB4ZDTEb5K5QRZE+FGLvowP90hOOVJzoOrlbQm7hi0DvBocgWw9eKhjEKC5tF0NCF4K26EYI0qGBF0VR0Ej2gI2Kf/UZqutI2qYsGelE1C6Kb7EjbCygqYW68tQUJHQ6h1/xU+7VeSKu4Tskag04Znw2aZ4NkJXE15CoONhFzo7E4uR+RSqu8pRw3jFGmRm6guoudEITAyCY0bEIREalhOmm0eiG936HfxtCnzI2ZrO5Zm08UX3Wm3OKKnebFDWOAl5dSDf8gTSGv0mY2q1kNcFzNRn3McmrVc0Zt5t48dq9jezm6o9xJuRJ4VsbUH5K+687Y1CbQkZ5Xq7FuXj7FvQaBhLIix4a05UNyrD+/';
+  const V2_BOARDS = 'a1cc07c2f990b5519358f072ee363a9e2b4c8247b0c8571d7a0c7f3b211605ba';
+  await test('the saved version 2 replay still plays back exactly as it did', async () => {
+    const game = await Replay.unpack(V2_CODE);
+    assert.equal(game.v, 2);
+    assert.equal(fingerprint(game), V2_BOARDS);
   });
 
   lengths.sort((x, y) => x - y);

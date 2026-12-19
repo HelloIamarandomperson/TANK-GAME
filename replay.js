@@ -13,12 +13,20 @@
 
   // ---- a game as a small object ----
   // Player ids are left out: they identify someone's seat in the live room, which a replay has no use for.
-  const compact = s => ({
-    v: Rules.versionOf(s), t: s.startedAt, r: s.round, u: s.turn, o: s.phase === 'over' ? 1 : 0,
-    w: s.players.findIndex(p => p.id === s.winner), d: s.deaths,
-    p: s.players.map(p => [p.name, p.color, p.x, p.y, p.hp, p.range, p.ap, p.alive ? 1 : 0, p.diedAt, p.facing]),
-    h: s.history || []
-  });
+  const compact = s => {
+    const two = Rules.rulesOf(s).tanks > 1;
+    const c = {
+      v: Rules.versionOf(s), t: s.startedAt, r: s.round, u: s.turn, o: s.phase === 'over' ? 1 : 0,
+      w: s.players.findIndex(p => Rules.ownerOf(p) === s.winner), d: s.deaths,
+      p: s.players.map(p => {
+        const row = [p.name, p.color, p.x, p.y, p.hp, p.range, p.ap, p.alive ? 1 : 0, p.diedAt, p.facing];
+        return two ? row.concat(p.blue) : row;       // version 1 rows stay as they were
+      }),
+      h: s.history || []
+    };
+    if (s.base) c.b = s.base;
+    return c;
+  };
 
   // Back to a game state. A code comes from someone else, so every value is checked and only known fields are kept.
   function expand(c) {
@@ -31,26 +39,40 @@
     const version = c.v === undefined ? 1 : int(c.v, 1, 1000000);
     if (version > Rules.VERSION) throw new Error(Rules.NEWER);
 
-    const players = list(c.p, 2, 4).map((row, i) => {
-      const [name, color, x, y, hp, range, ap, alive, diedAt, facing] = list(row, 10, 10);
+    const rules = Rules.RULESETS[version] || fail();
+    const rows = list(c.p, 2 * rules.tanks, 4 * rules.tanks), two = rules.tanks > 1;
+    if (rows.length % rules.tanks) fail();
+    const owners = rows.length / rules.tanks;            // all first tanks, then all second tanks
+    const players = rows.map((row, i) => {
+      const [name, color, x, y, hp, range, ap, alive, diedAt, facing, blue] = list(row, two ? 11 : 10, two ? 11 : 10);
       if (typeof name !== 'string' || !Rules.COLORS.includes(color)) fail();
-      return {
+      const tank = {
         id: 'p' + (i + 1), name: name.slice(0, 20), color, x: cell(x), y: cell(y),
         hp: int(hp, 0, Rules.MAX_HP), range: int(range, 0, 1000), ap: int(ap, 0, 100000),
-        alive: int(alive, 0, 1) === 1, diedAt: int(diedAt, 0, 4), facing: int(facing, -360, 360)
+        alive: int(alive, 0, 1) === 1, diedAt: int(diedAt, 0, 8), facing: int(facing, -360, 360)
       };
+      if (two) {
+        const owner = 'p' + (i % owners + 1), num = Math.floor(i / owners) + 1;
+        Object.assign(tank, { id: owner + '/' + num, owner, num, blue: int(blue, 0, 100000) });
+      }
+      return tank;
     });
     const seat = v => int(v, 0, players.length - 1);
 
     const history = list(c.h, 1, MAX_LOG).map(e => {
-      list(e, 3, 6);
+      list(e, 3, 7);
       const head = [int(e[0], 1, 1000000), e[1], seat(e[2])];
       if (e[1] === 'm') {
         const path = list(e[3], 4, 2000).map(cell);
         if (path.length % 2) fail();
         return e.length > 4 ? head.concat([path, list(e[4], 0, 4).map(seat), int(e[5], 0, 1)]) : head.concat([path]);
       }
-      if (e[1] === 's' || e[1] === 't') return head.concat(seat(e[3]), cell(e[4]), cell(e[5]));
+      if (e[1] === 's' || e[1] === 't') {
+        const shot = head.concat(seat(e[3]), cell(e[4]), cell(e[5]));
+        return e.length > 6 ? shot.concat(int(e[6], 0, 1)) : shot;
+      }
+      if (e[1] === 'd' && two) return head.concat(cell(e[3]), cell(e[4]), [list(e[5], 0, 8).map(seat)]);
+      if (e[1] === 'z' && two) return head;
       if (e[1] === 'r') return head.concat(int(e[3], 0, 1000));
       if (e[1] === 'k') return head.concat(cell(e[3]), cell(e[4]));
       if (e[1] === 'w' || e[1] === 'p') return head;
@@ -58,11 +80,23 @@
     });
 
     const winner = int(c.w, -1, players.length - 1);
-    return {
+    const state = {
       v: version, startedAt: int(c.t, 0, Number.MAX_SAFE_INTEGER), seq: 0, phase: int(c.o, 0, 1) ? 'over' : 'playing',
-      round: int(c.r, 1, 1000000), turn: seat(c.u), players, shot: [], deaths: int(c.d, 0, 4),
-      winner: winner < 0 ? null : players[winner].id, ev: [], history
+      round: int(c.r, 1, 1000000), turn: seat(c.u), players, shot: [], deaths: int(c.d, 0, 8),
+      winner: winner < 0 ? null : Rules.ownerOf(players[winner]), ev: [], history
     };
+    if (c.b !== undefined) {                              // where a trimmed log starts
+      const b = c.b || fail();
+      state.base = {
+        round: int(b.round, 1, 1000000), turn: seat(b.turn), deaths: int(b.deaths, 0, 8), shot: list(b.shot, 0, 8).map(seat),
+        tanks: list(b.tanks, players.length, players.length).map(row => {
+          const [x, y, hp, range, ap, blue, alive, diedAt, facing] = list(row, 9, 9);
+          return [cell(x), cell(y), int(hp, 0, Rules.MAX_HP), int(range, 0, 1000), int(ap, 0, 100000), int(blue, 0, 100000),
+            int(alive, 0, 1), int(diedAt, 0, 8), int(facing, -360, 360)];
+        })
+      };
+    }
+    return state;
   }
 
   // ---- text codes ----
@@ -104,7 +138,9 @@
     try {
       let bytes = fromBase64(m[2]);
       if (m[1] === '1') bytes = await through(bytes, new DecompressionStream('deflate-raw'), MAX_JSON);
-      return expand(JSON.parse(new TextDecoder().decode(bytes)));
+      const state = expand(JSON.parse(new TextDecoder().decode(bytes)));
+      Rules.rewind(state, state.history.length - 1);      // later versions play forwards: does the log fit?
+      return state;
     } catch (e) {
       throw e.message === Rules.NEWER ? e : new Error(BAD);
     }

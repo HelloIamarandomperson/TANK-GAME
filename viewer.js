@@ -67,17 +67,17 @@
         continue;
       }
       const li = document.createElement('li');
-      const winner = state.players.find(p => p.id === state.winner);
+      const winner = state.players.find(p => Rules.ownerOf(p) === state.winner);
       const when = new Date(state.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
       li.innerHTML = '<div><span class="who"></span><em></em></div><button>Watch</button><button>Copy</button>';
-      for (const p of state.players) {
+      for (const p of Rules.rosterOf(state)) {
         const tag = document.createElement('span');
         tag.innerHTML = UI.tankChip(p.color, 26);
         tag.append(' ' + p.name);
         li.querySelector('.who').appendChild(tag);
       }
       li.querySelector('em').textContent =
-        `${when} · ${entry.local ? 'one screen' : 'room ' + entry.room} · ${winner ? winner.name + ' won' : 'not finished'}`;
+        `${when} · ${entry.local ? 'one screen' : 'room ' + entry.room} · ${winner ? winner.name + ' won' : state.phase === 'over' ? 'draw' : 'not finished'}`;
       const [watchBtn, copyBtn] = li.querySelectorAll('button');
       watchBtn.onclick = () => watch(state);
       copyBtn.onclick = async () => {
