@@ -31,7 +31,7 @@ Extra things:
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
 - The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
   named like chess (letters a to m across, numbers 1 to 13 from the bottom), and Bob #1 is Bob's first tank.
-  `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob #1` shoot, `T Bob #2` give 1 star (a blue ★
+  `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob #1` shoot, `G Bob #2` give 1 star (a blue ★
   follows if it arrived as a blue star), `R +1` range raised by 1, `D e5` detonated (and which tanks it hit),
   `X e5` destroyed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
   when it takes the tank into another player's range or into the grey area.
@@ -42,12 +42,16 @@ Extra things:
 Version 2. Board is 13 x 13 and 2 to 4 play. Each player has **2 tanks**, #1 and #2, each with 3 HP, a shooting
 range of 2 and its own stars (action points). The last player with a tank wins.
 
+The table at the top left has a row for each player and a column for each of their tanks, showing its stars,
+HP bar and range; the blue cell is the tank whose turn it is. #2 tanks have their own shape (angled hull, big
+round turret).
+
 - Player order is drawn at random when each game starts (including Play again). Turns go **one tank at a time**:
   everyone's #1 in order, then everyone's #2, and round again.
 - Each player starts on the two squares beside one corner, going clockwise from the top-left corner in player
   order. #1 is the one reached first going clockwise round the board.
 - At the start of its turn a tank gains **1 star**, or **2** if it is standing in the grey centre 3 x 3.
-- A tank holds at most **6 black stars**. **Blue stars** (from trades) do not count towards that and have no
+- A tank holds at most **6 black stars**. **Blue stars** (given to you) do not count towards that and have no
   limit. Each action costs 1 star and black stars are always spent first.
 - Your turn is a **draft** until you press **Commit**: you can try actions, **Undo** and **Redo** them (also
   Ctrl+Z / Ctrl+Y) and change your mind. Nobody else sees the draft. **Commit** locks the turn in and passes
@@ -57,12 +61,12 @@ range of 2 and its own stars (action points). The last player with a tank wins.
     cannot enter or pass through another tank.
   - **Shoot**: an opponent's tank within range loses 1 HP. You cannot shoot your own tanks. A tank can shoot
     each target only once per turn (your other tank can still shoot it too).
-  - **Trade**: give 1 star to a tank within range. Sharing between your own tanks works the same way, so they
+  - **Give**: hand 1 star to a tank within range. Sharing between your own tanks works the same way, so they
     must be close enough.
   - **Increase range**: +1 shooting range for that tank.
   - **Detonate** (free): the tank whose turn it is blows up, and every tank one square up, down, left or right
     of it loses 1 HP, friend or foe. Tanks destroyed this way die at the same moment.
-- What a traded star turns into:
+- What a given star turns into:
 
   | Star given | To an opponent | To your own tank |
   | --- | --- | --- |

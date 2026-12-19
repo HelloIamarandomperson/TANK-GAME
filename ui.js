@@ -12,10 +12,10 @@ const UI = (function () {
 
   // Colours sampled from the original svg.
   const TANK = {
-    yellow: { body: '#ffd966', dark: '#f1c232', tag: '#ffd966', edge: '#ffb300' },
-    purple: { body: '#b08afe', dark: '#8e61eb', tag: '#8e61eb', edge: '#a23cff' },
-    blue:   { body: '#cfe2f3', dark: '#a4c2f4', tag: '#cfe2f3', edge: '#0091ff' },
-    green:  { body: '#38761d', dark: '#6aa84f', tag: '#b6d7a8', edge: '#1fd11f' }
+    yellow: { body: '#ffd966', dark: '#f1c232', light: '#ffe599', tag: '#ffd966', edge: '#ffb300' },
+    purple: { body: '#b08afe', dark: '#8e61eb', light: '#d0bcff', tag: '#8e61eb', edge: '#a23cff' },
+    blue:   { body: '#cfe2f3', dark: '#a4c2f4', light: '#e8f2fb', tag: '#cfe2f3', edge: '#0091ff' },
+    green:  { body: '#38761d', dark: '#6aa84f', light: '#93c47d', tag: '#b6d7a8', edge: '#1fd11f' }
   };
   const OUTLINE = 'stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -47,14 +47,28 @@ const UI = (function () {
   }
 
   // ---------- artwork ----------
-  function tankInner(color) {
-    const c = TANK[color] || TANK.yellow, T = ART.tank, P = T.parts;
+  // A player's #2 tank has its own shape (angled hull, big round turret, straight gun), drawn in the same
+  // coordinates as the original art so both turn and sit on a square the same way.
+  function secondShape() {
+    const [cx, cy] = ART.tank.center, at = (x, y) => `${cx + x} ${cy + y}`;
+    return {
+      body: `M${at(-30, -46)}H${cx + 30}L${at(42, -30)}V${cy + 34}L${at(30, 46)}H${cx - 30}L${at(-42, 34)}V${cy - 30}Z`,
+      turret: `M${at(-27, 0)}a27 27 0 1 0 54 0a27 27 0 1 0 -54 0Z`,
+      barrel: `M${at(-6.5, 2)}h13v40h-13Z`
+    };
+  }
+
+  // num = which of a player's tanks (none in version 1); facing = a fixed gun angle, for pictures.
+  function tankInner(color, num, facing) {
+    const c = TANK[color] || TANK.yellow, T = ART.tank, second = num === 2;
+    const P = second ? Object.assign({}, T.parts, secondShape()) : T.parts;
+    const turn = facing === undefined ? '' : `;transform:rotate(${facing}deg)`;
     return `<g transform="translate(${-T.center[0]} ${-T.center[1]})">` +
-      `<path d="${P.body}" fill="${c.body}" ${OUTLINE}/>` +
+      `<path d="${P.body}" fill="${second ? c.light : c.body}" ${OUTLINE}/>` +
       `<path d="${P.treadL}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.treadR}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.turret}" fill="${c.dark}" ${OUTLINE}/>` +
-      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px"><path d="${P.barrel}" fill="${c.body}" ${OUTLINE}/></g>` +
+      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${c.body}" ${OUTLINE}/></g>` +
       `</g>`;
   }
 
@@ -118,7 +132,7 @@ const UI = (function () {
     const bullets = [
       [1282, 'Move their tank to an adjacent space'], [1336, 'twice.', true],
       [1389, 'Shoot at another tank within shooting'], [1442, 'range, deducting one point of health.', true],
-      [1496, 'Trade with another tank within'], [1549, 'shooting range, increasing the owning', true],
+      [1496, 'Give to another tank within'], [1549, 'shooting range, increasing the owning', true],
       [1602, 'players action points by one.', true],
       [1655, 'Increase the shooting range of their'], [1709, 'tank by one space.', true]
     ];
@@ -134,7 +148,7 @@ const UI = (function () {
   }
 
   // Version 2 rules: one topic at a time, so each has room to breathe.
-  const RULE_TABS = [['turn', 'Turn'], ['actions', 'Actions'], ['stars', 'Stars'], ['trade', 'Trade'], ['win', 'Win']];
+  const RULE_TABS = [['turn', 'Turn'], ['actions', 'Actions'], ['stars', 'Stars'], ['trade', 'Give'], ['win', 'Win']];
 
   function ruleStars(n, x, y, fill) {                       // n stars in a row, centred on the line of text at y
     let s = '';
@@ -158,7 +172,7 @@ const UI = (function () {
       const rows = [
         ['Move', 1, ['1 or 2 squares up, down, left or right,', 'not through tanks.']],
         ['Shoot', 1, ['An opponent’s tank in range loses 1 HP.', 'Each target once per turn.']],
-        ['Trade', 1, ['Give 1 star to a tank in range.']],
+        ['Give', 1, ['Hand 1 star to a tank in range.']],
         ['Increase range', 1, ['+1 range.']],
         ['Detonate', 0, ['Blow up this tank. Tanks right beside it', 'lose 1 HP, yours too.']]
       ];
@@ -177,7 +191,7 @@ const UI = (function () {
       ruleStars(6, 165, 1330) + text(470, 1330, 48, 'Black', ' font-weight="bold"') +
       ruleLines(165, 1405, ['A tank holds 6 at most.', 'These are always spent first.']) +
       ruleStars(3, 165, 1620, BLUE_STAR) + text(470, 1620, 48, 'Blue', ` font-weight="bold" fill="${BLUE_STAR}"`) +
-      ruleLines(165, 1695, ['Come from trades.', 'No limit, and they don’t count to the 6.']),
+      ruleLines(165, 1695, ['You get them when stars are given.', 'No limit, and they don’t count to the 6.']),
     trade: () => {
       const cell = (x, y, blue) => ruleStars(1, x, y, blue ? BLUE_STAR : '#000') + text(x + 70, y, 44, blue ? 'blue' : 'black');
       const rule = y => `<path d="M165 ${y}H1435" stroke="#ccc" stroke-width="3"/>`;
@@ -242,9 +256,6 @@ const UI = (function () {
       `<rect x="0" y="0" width="4904" height="2060" fill="#fff"/>` +
       `<g id="rounds"></g>` +
       `<g id="info"></g>` +
-      `<rect class="panel" x="614" y="73" width="730" height="749"/>` +
-      text(705, 160, FONT + 0.5, 'Available Turns') +
-      text(1070, 194, 30.5, 'Action Point') +
       `<g id="turns"></g>` +
       `<g id="rulesbox"></g>` +
       boardMarkup() +
@@ -288,6 +299,12 @@ const UI = (function () {
       let w = 0;
       try { w = t.getComputedTextLength(); } catch (e) { /* not rendered yet */ }
       if (!w) w = t.textContent.length * 22;
+      const max = +t.getAttribute('data-max');
+      if (max && w > max) {
+        t.setAttribute('textLength', max);
+        t.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+        w = max;
+      }
       const bg = t.previousElementSibling, rank = t.nextElementSibling;
       bg.setAttribute('width', Math.round(w + 12));
       if (rank && rank.classList.contains('rank')) {
@@ -296,42 +313,69 @@ const UI = (function () {
     }
   }
 
-  // A version 2 tank's stars as one group: the black ones, then the blue ones straight after, wrapping onto a
-  // second line. When they will not all fit, the blue ones become one star and a count.
-  function rowStars(black, blue, left, top) {
-    const perRow = 9, step = 30;
-    const at = (i, fill) => starAt(left + step / 2 + (i % perRow) * step, top + step / 2 + Math.floor(i / perRow) * 32, 0.45, fill);
-    const counted = black + blue > perRow * 2;
+  // Version 2: a table with a row for each player and a column for each of their tanks.
+  const TABLE = { x: 608, y: 73, name: 260, cell: 310, head: 120, row: 168 };
+  const HP_BAR = ['#fff', '#ff0000', '#ff9900', '#34a853'];          // by HP left
+
+  // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
+  function cellStars(tank, left, top) {
+    const at = (i, line, fill) => starAt(left + 34 + i * 49, top + 33 + line * 48, 0.68, fill);
     let s = '';
-    for (let i = 0; i < black + (counted ? 1 : blue); i++) s += at(i, i < black ? '#000' : BLUE_STAR);
-    if (counted) s += text(left + (black + 1) * step + 8, top + step / 2 + 12, 32, `× ${blue}`, ` fill="${BLUE_STAR}"`);
+    for (let i = 0; i < tank.ap; i++) s += at(i, 0, '#000');
+    const counted = tank.blue > 6;
+    for (let i = 0; i < (counted ? 1 : tank.blue); i++) s += at(i, 1, BLUE_STAR);
+    if (counted) s += text(left + 66, top + 96, 42, `× ${tank.blue}`, ` fill="${BLUE_STAR}"`);
     return s;
   }
 
-  // Version 2 has up to eight tanks, listed in turn order in slimmer rows.
-  function tankRows(state) {
-    let s = '';
-    state.players.forEach((p, i) => {
-      const y = 208 + i * 76, col = TANK[p.color], place = !p.alive && Rules.placement(state, Rules.ownerOf(p));
-      s += `<g${p.alive ? '' : ' opacity=".4"'}>` +
-        `<rect x="640" y="${y + 2}" width="150" height="38" fill="${col.edge}" fill-opacity="${TINT}"/>` +
-        `<text class="tagtxt" x="646" y="${y + 33}" font-size="32">${esc(tankName(p))}</text>` +
-        `<text class="rank" x="880" y="${y + 33}" font-size="28">${place ? Rules.ordinal(place) : ''}</text>` +
-        text(646, y + 67, 28, `HP = ${p.hp}  Range = ${p.range}`) +
-        rowStars(p.ap, p.blue, 1040, y + 6) +
-        `</g>`;
-    });
-    if (state.phase === 'playing') {
-      const dy = 208 + state.turn * 76 + 37 - 267;
-      s += `<path d="${ART.arrow.d}" transform="translate(0 ${dy})" fill="#000" ${OUTLINE}/>` +
-        text(1472, 274 + dy, 18.4, 'Current turn', ' fill="#fff" font-weight="bold" text-anchor="middle"');
+  function tankCell(tank, x, y, current) {
+    const T = TABLE, bar = T.cell - 80;
+    return `<g data-tank="${esc(tank.id)}"${current ? ' class="current"' : ''}>` +
+      `<title>${esc(tankName(tank))}: ${tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}` : 'destroyed'}</title>` +
+      `<rect x="${x}" y="${y}" width="${T.cell}" height="${T.row}" fill="${current ? '#d0e0e3' : '#fff'}" stroke="${current ? '#1155cc' : '#666'}" stroke-width="${current ? 6 : 2}"/>` +
+      (tank.alive ? cellStars(tank, x, y) +
+        `<rect x="${x + 18}" y="${y + 106}" width="${bar}" height="16" fill="#fff" stroke="#000" stroke-width="2"/>` +
+        `<rect x="${x + 18}" y="${y + 106}" width="${bar * tank.hp / Rules.MAX_HP}" height="16" fill="${HP_BAR[tank.hp]}" stroke="#000" stroke-width="2"/>` +
+        text(x + 56, y + 162, 34, `R = ${tank.range}`)
+        : text(x + T.cell / 2, y + T.row / 2 + 18, 52, 'destroyed', ' text-anchor="middle" fill="#888"')) +
+      `</g>`;
+  }
+
+  function tankTable(state, ctx) {
+    const T = TABLE, players = Rules.rosterOf(state), cur = state.phase === 'playing' ? state.players[state.turn] : null;
+    const column = n => T.x + T.name + (n - 1) * T.cell;
+    const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#666" stroke-width="2"/>`;
+    const mine = players.find(p => p.id === ctx.myId) || players[0];           // whose colour the header pictures take
+    let s = box(T.x, T.y, T.name, T.head);
+    for (const n of [1, 2]) {
+      s += box(column(n), T.y, T.cell, T.head) +
+        `<g transform="translate(${column(n) + T.cell / 2} ${T.y + T.head / 2})"><title>Tank #${n}</title>${tankInner(mine.color, n, n === 1 ? 145 : 180)}</g>`;
     }
-    return s;
+    let chosen = '';                                  // drawn last, so its border stays on top
+    players.forEach((player, i) => {
+      const y = T.y + T.head + i * T.row, col = TANK[player.color];
+      const tanks = state.players.filter(p => Rules.ownerOf(p) === player.id);
+      const place = tanks.every(p => !p.alive) || state.phase === 'over' ? Rules.placement(state, player.id) : null;
+      s += box(T.x, y, T.name, T.row) +
+        `<g${tanks.some(p => p.alive) ? '' : ' opacity=".4"'}>` +
+        `<rect x="${T.x + 12}" y="${y + 40}" width="150" height="62" fill="${col.tag}"/>` +
+        `<text class="tagtxt" data-max="${T.name - 36}" x="${T.x + 18}" y="${y + 88}" font-size="50">${esc(player.name)}</text>` +
+        text(T.x + 18, y + 138, 34, place ? Rules.ordinal(place) : '', ' class="place"') +
+        `</g>`;
+      for (const t of tanks) {
+        const cell = tankCell(t, column(t.num), y, t === cur);
+        if (t === cur) chosen = cell;
+        else s += cell;
+      }
+    });
+    return s + chosen;
   }
 
-  function turnsMarkup(state) {
-    if (Rules.rulesOf(state).tanks > 1) return tankRows(state);
-    let s = '';
+  function turnsMarkup(state, ctx) {
+    if (Rules.rulesOf(state).tanks > 1) return tankTable(state, ctx);
+    let s = `<rect class="panel" x="614" y="73" width="730" height="749"/>` +
+      text(705, 160, FONT + 0.5, 'Available Turns') +
+      text(1070, 194, 30.5, 'Action Point');
     state.players.forEach((p, i) => {
       const y = 218 + i * 144, col = TANK[p.color];
       s += `<g${p.alive ? '' : ' opacity=".4"'}>` +
@@ -351,7 +395,7 @@ const UI = (function () {
   }
 
   // What can be clicked in the chosen mode. None of them uses a player colour, so they can't be
-  // mistaken for a player's range: small squares for Move, red rings for Shoot, black rings for Trade.
+  // mistaken for a player's range: small squares for Move, red rings for Shoot, black rings for Give.
   function highlights(state, ctx, cur) {
     const go = new Set();        // 'x,y' of the clickable cells
     let s = '';
@@ -450,9 +494,7 @@ const UI = (function () {
       if (!rec) {
         const g = document.createElementNS(NS, 'g');
         g.setAttribute('class', 'tank');
-        g.innerHTML = tankInner(p.color) + (p.num
-          ? `<circle cx="45" cy="45" r="23" fill="#fff" stroke="#000" stroke-width="3"/>` +
-            `<text x="45" y="57" font-size="34" font-weight="bold" text-anchor="middle">${p.num}</text>` : '');
+        g.innerHTML = tankInner(p.color, p.num);
         g.style.transition = 'none';
         g.style.transform = pos;
         layers.tanks.appendChild(g);
@@ -490,7 +532,7 @@ const UI = (function () {
   // One action per line, in chess-like notation (see the key above the log).
   function logMarkup(state, ctx) {
     const history = state.history || [];
-    const who = (i, after) => {          // marker before the name; after it for the tank being shot or traded with
+    const who = (i, after) => {          // marker before the name; after it for the tank being shot or given to
       const p = state.players[i];
       if (!p) return '?';
       const mark = `<i${after ? ' class="after"' : ''} style="background:${TANK[p.color].edge}"></i>`, name = `<b${after ? ' class="target"' : ''}>${esc(tankName(p))}</b>`;
@@ -516,7 +558,7 @@ const UI = (function () {
       if (kind === 'r') { raised++; if (moreRange(n)) return; }
       if (r !== round) { round = r; s += `<h4>Round ${r}</h4>`; }
       const line = kind === 'm' ? moved(...v)
-        : kind === 's' || kind === 't' ? `${who(v[0])} <code>${kind.toUpperCase()}</code> ${who(v[1], true)}${kind === 't' && v[4] ? ' <span class="bluestar">\u2605</span>' : ''}`
+        : kind === 's' || kind === 't' ? `${who(v[0])} <code>${kind === 't' ? 'G' : kind.toUpperCase()}</code> ${who(v[1], true)}${kind === 't' && v[4] ? ' <span class="bluestar">\u2605</span>' : ''}`
         : kind === 'd' ? `${who(v[0])} <code>D ${Rules.square(v[1], v[2])}</code>${v[3].length ? `, hits ${list(v[3].map(i => who(i)))}` : ''}`
         : kind === 'z' ? 'Draw'
         : kind === 'r' ? `${who(v[0])} <code>R +${raised}</code>`
@@ -566,7 +608,7 @@ const UI = (function () {
   function copyButtonMarkup(state, ctx) {
     const on = ctx.canShare;                  // only committed actions can be shared
     const blast = Rules.rulesOf(state).detonate ? 'D detonate · ' : '';
-    return text(3630, 208, 29, `M move · S shoot · T trade · R range up · ${blast}X destroyed`, ' fill="#666"') +
+    return text(3630, 208, 29, `M move · S shoot · G give · R range up · ${blast}X destroyed`, ' fill="#666"') +
       `<g class="btn${on ? '' : ' off'}" data-btn="replay"><title>Copy this game as a replay code to send to someone</title>` +
       `<rect x="4450" y="110" width="350" height="58" fill="#fff"/>` +
       text(4625, 151, 34, ctx.copied ? 'Copied!' : 'Copy replay', ' text-anchor="middle"') + `</g>`;
@@ -582,7 +624,7 @@ const UI = (function () {
     return [
       { id: 'move', label: 'Move', note: 'up to 2 spaces', cost: '1 AP', on: act && ap > 0 },
       { id: 'shoot', label: 'Shoot', note: 'an opponent in range, -1 HP', cost: '1 AP', on: canShoot },
-      { id: 'trade', label: 'Trade', note: two ? 'give a tank in range 1 star' : 'give a tank in range +1 AP', cost: '1 AP', on: canTrade },
+      { id: 'trade', label: 'Give', note: two ? '1 star to a tank in range' : '+1 AP to a tank in range', cost: '1 AP', on: canTrade },
       { id: 'range', label: 'Increase range', note: '+1 space', cost: '1 AP', on: act && ap > 0 }
     ].concat(two ? [{ id: 'detonate', label: 'Detonate', note: 'blow this tank up, -1 HP to tanks beside it', cost: 'free', on: act }] : [])
       .map(b => Object.assign(b, { cost: two && b.cost === '1 AP' ? '1 star' : b.cost, sel: ctx.mode === b.id }));
@@ -807,8 +849,8 @@ const UI = (function () {
     const cur = state.players[state.turn];
 
     if (rulesShown !== Rules.versionOf(state)) layers.rulesbox.innerHTML = rulesMarkup(rulesShown = Rules.versionOf(state));
-    layers.rounds.innerHTML = text(319, 145, 31, `Rounds ${state.round}`);
-    layers.turns.innerHTML = turnsMarkup(state);
+    layers.rounds.innerHTML = text(319, 145, 31, `Round ${state.round}`);
+    layers.turns.innerHTML = turnsMarkup(state, ctx);
     layers.info.innerHTML = infoMarkup(state, ctx);
     highlights(state, ctx, cur);
     layers.fills.innerHTML = rangeFillMarkup(state);
