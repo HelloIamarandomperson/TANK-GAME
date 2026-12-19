@@ -39,48 +39,67 @@ Extra things:
 
 ## Rules as implemented
 
-Version 2. Board is 13 x 13 and 2 to 4 play. Each player has **2 tanks**, #1 and #2, each with 3 HP, a shooting
-range of 2 and its own stars (action points). The last player with a tank wins.
+Version 2: a 13 x 13 board, 2 to 4 players. **Be the last player with a tank.**
 
-The table at the top left has a row for each player and a column for each of their tanks, showing its stars,
-HP bar and range; the blue cell is the tank whose turn it is. #2 tanks have their own shape (angled hull, big
-round turret).
+### Setup
 
-- Player order is drawn at random when each game starts (including Play again). Turns go **one tank at a time**:
-  everyone's #1 in order, then everyone's #2, and round again.
-- Each player starts on the two squares beside one corner, going clockwise from the top-left corner in player
-  order. #1 is the one reached first going clockwise round the board.
-- At the start of its turn a tank gains **1 star**, or **2** if it is standing in the grey centre 3 x 3.
-- A tank holds at most **6 black stars**. **Blue stars** (given to you) do not count towards that and have no
-  limit. Each action costs 1 star and black stars are always spent first.
-- Your turn is a **draft** until you press **Commit**: you can try actions, **Undo** and **Redo** them (also
-  Ctrl+Z / Ctrl+Y) and change your mind. Nobody else sees the draft. **Commit** locks the turn in and passes
-  to the next tank. Committing with no actions is a pass, and unused stars are kept. The turn never ends by
-  itself, so you can still undo. Closing the page with an uncommitted draft throws the draft away.
-  - **Move**: one step, or two steps, to adjacent (up/down/left/right) squares, so "left then up" works. You
-    cannot enter or pass through another tank.
-  - **Shoot**: an opponent's tank within range loses 1 HP. You cannot shoot your own tanks. A tank can shoot
-    each target only once per turn (your other tank can still shoot it too).
-  - **Give**: hand 1 star to a tank within range. Sharing between your own tanks works the same way, so they
-    must be close enough.
-  - **Increase range**: +1 shooting range for that tank.
-  - **Detonate** (free): the tank whose turn it is blows up, and every tank one square up, down, left or right
-    of it loses 1 HP, friend or foe. Tanks destroyed this way die at the same moment.
-- What a given star turns into:
+- Each player has **2 tanks**, #1 and #2. Each starts with 3 HP, a shooting range of 2 and its own stars.
+- Player order is random each game, including Play again.
+- Each player starts on the two squares beside one corner. Corners go clockwise from the top left, in player
+  order. #1 is the tank reached first going clockwise.
+
+### Turns
+
+- One tank at a time: everyone's #1 in player order, then everyone's #2, then repeat.
+- At the start of its turn a tank gets **1 star**, or **2** if it stands in the grey centre 3 x 3.
+- Your actions are a draft that only you see. **Undo** and **Redo** freely (Ctrl+Z / Ctrl+Y).
+- Press **Commit** to end the turn. A committed turn cannot be taken back.
+- Commit with no actions to pass. Unused stars carry over.
+- The turn never ends on its own. Closing the page before you commit discards the draft.
+
+### Actions
+
+Each costs 1 star unless marked free.
+
+- **Move**: 1 or 2 steps up, down, left or right (you can turn between steps). You cannot enter or pass
+  through a tank.
+- **Shoot**: an opponent's tank in range loses 1 HP. A tank can shoot each target once per turn; your other
+  tank can shoot it too. You cannot shoot your own tanks.
+- **Give**: hand 1 star to any tank in range, your own included.
+- **Increase range**: +1 range for this tank.
+- **Detonate** (free): this tank is destroyed, and every tank directly up, down, left or right of it loses
+  1 HP, yours included. All tanks destroyed by the blast die at once.
+
+### Stars
+
+- **Black stars**: a tank holds at most 6. They are always spent first.
+- **Blue stars**: only come from Give. No limit, and they don't count towards the 6.
+- What a given star becomes:
 
   | Star given | To an opponent | To your own tank |
   | --- | --- | --- |
   | Black | blue | black (not allowed if it already has 6) |
   | Blue | blue | blue |
 
-- Range is counted in steps (so it is a diamond, as the tinted areas on the board show), not as a square.
-- A tank at 0 HP is out, and its turns are skipped. You are out when both your tanks are gone. Once committed,
-  a turn cannot be taken back.
-- Placements (1st, 2nd, ...) go by when a player's last tank died: first out is last, and players taken out by
-  the same blast tie. If one blast destroys every remaining tank, the game is a draw.
+### Range
 
-Version 1, which older games keep, has one tank per player starting on the corner itself, no star limit, no blue
-stars and no Detonate.
+Range counts steps, so it covers a diamond (the tinted area on the board), not a square.
+
+### Losing and winning
+
+- A tank at 0 HP is out and its turns are skipped. You are out when both your tanks are.
+- Placings follow the order players went out: first out is last. Players knocked out by the same blast tie.
+- If one blast destroys every remaining tank, the game is a draw.
+
+### Reading the board
+
+The table at the top left has a row per player and a column per tank, showing its stars, HP bar and range.
+The blue cell is the tank whose turn it is. #2 tanks have their own shape (angled hull, big round turret).
+
+### Version 1
+
+Older games keep version 1: one tank per player starting on the corner itself, no star limit, no blue stars
+and no Detonate.
 
 ## Files
 
