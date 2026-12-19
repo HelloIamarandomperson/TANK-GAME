@@ -94,7 +94,8 @@ Range counts steps, so it covers a diamond (the tinted area on the board), not a
 ### Reading the board
 
 The table at the top left has a row per player and a column per tank, showing its stars, HP bar and range.
-The blue cell is the tank whose turn it is. #2 tanks have their own shape (angled hull, big round turret).
+The blue cell is the tank whose turn it is. #2 tanks have their own shape (hexagon hull, big round turret).
+The table and both tank shapes follow `Tanks.svg`.
 
 ### Version 1
 
@@ -109,7 +110,7 @@ and no Detonate.
 | `rules.js` | Rules engine (pure functions, no DOM or network) |
 | `rules.test.js` | Rules unit tests: `node rules.test.js` |
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
-| `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` |
+| `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` and `Tanks.svg` |
 | `game.js` | Lobby, Ably sync and input handling |
 | `replay.js` | Replay codes and the list of past games (no DOM) |
 | `replay.test.js` | Replay tests: `node replay.test.js` |
