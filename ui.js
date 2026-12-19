@@ -7,15 +7,15 @@ const UI = (function () {
   const TINT = 0.09;                                       // how see-through the range fill and name tags are
   const BX = 1584, BY = 47.4, CELL = 147.1, N = Rules.BOARD;   // board origin + cell pitch
   const FONT = 38.5;
-  const BLUE_STAR = '#0091ff';
+  const BLUE_STAR = '#6d9eeb';
   const NUMBERS = ['#1', '#2'];                              // a player's two tanks
 
   // Colours sampled from the original svg.
   const TANK = {
-    yellow: { body: '#ffd966', dark: '#f1c232', light: '#ffe599', tag: '#ffd966', edge: '#ffb300' },
-    purple: { body: '#b08afe', dark: '#8e61eb', light: '#d0bcff', tag: '#8e61eb', edge: '#a23cff' },
-    blue:   { body: '#cfe2f3', dark: '#a4c2f4', light: '#e8f2fb', tag: '#cfe2f3', edge: '#0091ff' },
-    green:  { body: '#38761d', dark: '#6aa84f', light: '#93c47d', tag: '#b6d7a8', edge: '#1fd11f' }
+    yellow: { body: '#ffd966', dark: '#f1c232', light: '#ffe599', tag: '#ffd966', edge: '#ffb300', name: '#ffd966', pick: '#fff2cc', line: '#bf9000' },
+    purple: { body: '#b08afe', dark: '#8e61eb', light: '#d0bcff', tag: '#8e61eb', edge: '#a23cff', name: '#b08afe', pick: '#d9d2e9', line: '#674ea7' },
+    blue:   { body: '#cfe2f3', dark: '#a4c2f4', light: '#e8f2fb', tag: '#cfe2f3', edge: '#0091ff', name: '#9fc5e8', pick: '#cfe2f3', line: '#1155cc' },
+    green:  { body: '#38761d', dark: '#6aa84f', light: '#93c47d', tag: '#b6d7a8', edge: '#1fd11f', name: '#93c47d', pick: '#d9ead3', line: '#38761d' }
   };
   const OUTLINE = 'stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -47,14 +47,14 @@ const UI = (function () {
   }
 
   // ---------- artwork ----------
-  // A player's #2 tank has its own shape (angled hull, big round turret, straight gun), drawn in the same
+  // A player's #2 tank has its own shape (hexagon hull, big round turret, long gun), drawn in the same
   // coordinates as the original art so both turn and sit on a square the same way.
   function secondShape() {
     const [cx, cy] = ART.tank.center, at = (x, y) => `${cx + x} ${cy + y}`;
     return {
-      body: `M${at(-30, -46)}H${cx + 30}L${at(42, -30)}V${cy + 34}L${at(30, 46)}H${cx - 30}L${at(-42, 34)}V${cy - 30}Z`,
-      turret: `M${at(-27, 0)}a27 27 0 1 0 54 0a27 27 0 1 0 -54 0Z`,
-      barrel: `M${at(-6.5, 2)}h13v40h-13Z`
+      body: `M${at(-51.4, 0)}L${at(-25.7, -44.5)}H${cx + 25.7}L${at(51.4, 0)}L${at(25.7, 44.5)}H${cx - 25.7}Z`,
+      turret: `M${at(-27.7, 0)}a27.7 27.7 0 1 0 55.4 0a27.7 27.7 0 1 0 -55.4 0Z`,
+      barrel: `M${at(-7, 5.9)}h14v45.9h-14Z`
     };
   }
 
@@ -68,7 +68,7 @@ const UI = (function () {
       `<path d="${P.treadL}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.treadR}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.turret}" fill="${c.dark}" ${OUTLINE}/>` +
-      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${c.body}" ${OUTLINE}/></g>` +
+      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${second ? c.body : c.dark}" ${OUTLINE}/></g>` +
       `</g>`;
   }
 
@@ -78,10 +78,10 @@ const UI = (function () {
     return `<svg xmlns="${NS}" viewBox="${-w / 2} ${-h / 2} ${w} ${h}" width="${size || 48}">${tankInner(color)}</svg>`;
   }
 
-  function starAt(cx, cy, scale, fill) {
+  function starAt(cx, cy, scale, fill, extra) {
     const b = ART.star.bbox, mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
     return `<g transform="translate(${cx} ${cy}) scale(${scale}) translate(${-mx} ${-my})">` +
-      `<path d="${ART.star.d}" fill="${fill || '#000'}"/></g>`;
+      `<path d="${ART.star.d}" fill="${fill || '#000'}"${extra || ''}/></g>`;
   }
 
   // Action points are shown as that many stars (more stars = more AP), packed in
@@ -307,63 +307,78 @@ const UI = (function () {
       }
       const bg = t.previousElementSibling, rank = t.nextElementSibling;
       bg.setAttribute('width', Math.round(w + 12));
+      const centre = +t.getAttribute('data-center');
+      if (centre) {
+        bg.setAttribute('x', Math.round(centre - w / 2 - 6));
+        t.setAttribute('x', Math.round(centre - w / 2));
+      }
       if (rank && rank.classList.contains('rank')) {
         rank.setAttribute('x', Math.round(+bg.getAttribute('x') + w + 12 + 14));
       }
     }
   }
 
-  // Version 2: a table with a row for each player and a column for each of their tanks.
-  const TABLE = { x: 608, y: 73, name: 260, cell: 310, head: 120, row: 168 };
+  // Version 2: a table with a row for each player and a column for each of their tanks, as drawn in Tanks.svg.
+  // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
+  const TABLE = { x: 608, y: 73, name: 260, cell: 310 };
+  // head / row: heights. star: its width. top / second: the two star lines. base: the range text. font: its size.
+  const SIZES = {
+    2: { head: 165, row: 271, star: 65, top: 6, second: 88, base: 248, font: 40 },
+    3: { head: 135, row: 224, star: 54, top: 6, second: 72, base: 205, font: 36 },
+    4: { head: 120, row: 168, star: 46, top: 6, second: 54, base: 162, font: 34 }
+  };
   const HP_BAR = ['#fff', '#ff0000', '#ff9900', '#34a853'];          // by HP left
 
   // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
-  function cellStars(tank, left, top) {
-    const at = (i, line, fill) => starAt(left + 34 + i * 49, top + 33 + line * 48, 0.68, fill);
+  // They are drawn at full size until a line would not fit the cell.
+  function cellStars(tank, left, top, z) {
+    const counted = tank.blue > 6, blue = counted ? 1 : tank.blue;
+    const wide = Math.min(z.star, (TABLE.cell - 28) / (Math.max(tank.ap, counted ? 4 : blue, 1) * 1.08));
+    const at = (i, line, fill) => starAt(left + 14 + wide / 2 + i * wide * 1.08, top + line + z.star * 0.475, wide / 67.7, fill, ` ${OUTLINE}`);
     let s = '';
-    for (let i = 0; i < tank.ap; i++) s += at(i, 0, '#000');
-    const counted = tank.blue > 6;
-    for (let i = 0; i < (counted ? 1 : tank.blue); i++) s += at(i, 1, BLUE_STAR);
-    if (counted) s += text(left + 66, top + 96, 42, `× ${tank.blue}`, ` fill="${BLUE_STAR}"`);
+    for (let i = 0; i < tank.ap; i++) s += at(i, z.top, '#000');
+    for (let i = 0; i < blue; i++) s += at(i, z.second, BLUE_STAR);
+    if (counted) s += text(left + 24 + wide, top + z.second + z.star * 0.475 + z.font * 0.36, z.font, `× ${tank.blue}`, ` fill="${BLUE_STAR}"`);
     return s;
   }
 
-  function tankCell(tank, x, y, current) {
-    const T = TABLE, bar = T.cell - 80;
+  function tankCell(tank, x, y, current, z) {
+    const T = TABLE, col = TANK[tank.color], bar = 245, barTop = y + z.base - Math.round(z.font * 0.72) - 29;
+    const box = (w, fill) => `<rect x="${x + 21}" y="${barTop}" width="${w}" height="14" fill="${fill}" ${OUTLINE}/>`;
     return `<g data-tank="${esc(tank.id)}"${current ? ' class="current"' : ''}>` +
       `<title>${esc(tankName(tank))}: ${tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}` : 'destroyed'}</title>` +
-      `<rect x="${x}" y="${y}" width="${T.cell}" height="${T.row}" fill="${current ? '#d0e0e3' : '#fff'}" stroke="${current ? '#1155cc' : '#666'}" stroke-width="${current ? 6 : 2}"/>` +
-      (tank.alive ? cellStars(tank, x, y) +
-        `<rect x="${x + 18}" y="${y + 106}" width="${bar}" height="16" fill="#fff" stroke="#000" stroke-width="2"/>` +
-        `<rect x="${x + 18}" y="${y + 106}" width="${bar * tank.hp / Rules.MAX_HP}" height="16" fill="${HP_BAR[tank.hp]}" stroke="#000" stroke-width="2"/>` +
-        text(x + 56, y + 162, 34, `R = ${tank.range}`)
-        : text(x + T.cell / 2, y + T.row / 2 + 18, 52, 'destroyed', ' text-anchor="middle" fill="#888"')) +
+      `<rect x="${x}" y="${y}" width="${T.cell}" height="${z.row}" ` +
+      (current ? `fill="${col.pick}" stroke="${col.line}" stroke-width="7"/>` : `fill="#fff" ${OUTLINE}/>`) +
+      (tank.alive ? cellStars(tank, x, y, z) + box(bar, '#fff') + box(bar * tank.hp / Rules.MAX_HP, HP_BAR[tank.hp]) +
+        text(x + 71, y + z.base, z.font, `R = ${tank.range}`)
+        : text(x + T.cell / 2, y + z.row / 2 + 18, 52, 'destroyed', ' text-anchor="middle" fill="#888"')) +
       `</g>`;
   }
 
   function tankTable(state, ctx) {
-    const T = TABLE, players = Rules.rosterOf(state), cur = state.phase === 'playing' ? state.players[state.turn] : null;
+    const T = TABLE, players = Rules.rosterOf(state), z = SIZES[players.length] || SIZES[4];
+    const cur = state.phase === 'playing' ? state.players[state.turn] : null;
     const column = n => T.x + T.name + (n - 1) * T.cell;
-    const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#666" stroke-width="2"/>`;
+    const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" ${OUTLINE}/>`;
     const mine = players.find(p => p.id === ctx.myId) || players[0];           // whose colour the header pictures take
-    let s = box(T.x, T.y, T.name, T.head);
+    let s = '';
     for (const n of [1, 2]) {
-      s += box(column(n), T.y, T.cell, T.head) +
-        `<g transform="translate(${column(n) + T.cell / 2} ${T.y + T.head / 2})"><title>Tank #${n}</title>${tankInner(mine.color, n, n === 1 ? 145 : 180)}</g>`;
+      s += box(column(n), T.y, T.cell, z.head) +
+        `<g transform="translate(${column(n) + T.cell / 2} ${T.y + z.head / 2})"><title>Tank #${n}</title>${tankInner(mine.color, n, 180)}</g>`;
     }
     let chosen = '';                                  // drawn last, so its border stays on top
     players.forEach((player, i) => {
-      const y = T.y + T.head + i * T.row, col = TANK[player.color];
+      const y = T.y + z.head + i * z.row, middle = y + z.row / 2, centre = T.x + T.name / 2;
       const tanks = state.players.filter(p => Rules.ownerOf(p) === player.id);
       const place = tanks.every(p => !p.alive) || state.phase === 'over' ? Rules.placement(state, player.id) : null;
-      s += box(T.x, y, T.name, T.row) +
+      s += box(T.x, y, T.name, z.row) +
         `<g${tanks.some(p => p.alive) ? '' : ' opacity=".4"'}>` +
-        `<rect x="${T.x + 12}" y="${y + 40}" width="150" height="62" fill="${col.tag}"/>` +
-        `<text class="tagtxt" data-max="${T.name - 36}" x="${T.x + 18}" y="${y + 88}" font-size="50">${esc(player.name)}</text>` +
-        text(T.x + 18, y + 138, 34, place ? Rules.ordinal(place) : '', ' class="place"') +
+        `<rect x="${T.x + 12}" y="${middle - 31}" width="150" height="62" fill="${TANK[player.color].name}"/>` +
+        `<text class="tagtxt" data-max="${T.name - 36}" data-center="${centre}" x="${T.x + 18}" y="${middle + 17}" font-size="50">${esc(player.name)}</text>` +
+        text(centre, middle + 70, 34, place ? Rules.ordinal(place) : '', ' text-anchor="middle"') +
         `</g>`;
       for (const t of tanks) {
-        const cell = tankCell(t, column(t.num), y, t === cur);
+        const cell = tankCell(t, column(t.num), y, t === cur, z);
         if (t === cur) chosen = cell;
         else s += cell;
       }
