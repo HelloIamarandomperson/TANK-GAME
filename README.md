@@ -41,10 +41,6 @@ Extra things:
 
 Version 2: a 13 x 13 board, 2 to 4 players. **Be the last player with a tank.**
 
-The table at the top left has a row for each player and a column for each of their tanks, showing its stars,
-HP and range; the blue cell is the tank whose turn it is. #2 tanks have their own shape (hexagon hull, big
-round turret). The table and the #2 shape follow `Tanks.svg`.
-
 ### Setup
 
 - Each player has **2 tanks**, #1 and #2. Each starts with 3 HP, a shooting range of 2 and its own stars.
@@ -97,9 +93,9 @@ Range counts steps, so it covers a diamond (the tinted area on the board), not a
 
 ### Reading the board
 
-The table at the top left has a row per player and a column per tank, showing its stars, HP bar and range.
-The blue cell is the tank whose turn it is. #2 tanks have their own shape (hexagon hull, big round turret).
-The table and the #2 shape follow `Tanks.svg`.
+The table at the top left has a row per player and a column per tank, showing its stars, HP and range. The
+cell of the tank whose turn it is takes its player's colour. #2 tanks have their own shape (hexagon hull, big
+round turret). The table and the #2 shape follow `Tanks.svg`.
 
 ### Version 1
 
