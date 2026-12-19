@@ -6,6 +6,7 @@ const UI = (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const TINT = 0.09;                                       // how see-through the range fill and name tags are
   const BX = 1584, BY = 47.4, CELL = 147.1, N = Rules.BOARD;   // board origin + cell pitch
+  const BOTTOM = BY + N * CELL;      // panels beside the board start and end level with it
   const FONT = 38.5;
   const BLUE_STAR = '#6d9eeb';
   const NUMBERS = ['#1', '#2'];                              // a player's two tanks
@@ -68,7 +69,7 @@ const UI = (function () {
       `<path d="${P.treadL}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.treadR}" fill="${c.dark}" ${OUTLINE}/>` +
       `<path d="${P.turret}" fill="${c.dark}" ${OUTLINE}/>` +
-      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${second ? c.body : c.dark}" ${OUTLINE}/></g>` +
+      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${c.body}" ${OUTLINE}/></g>` +
       `</g>`;
   }
 
@@ -108,7 +109,7 @@ const UI = (function () {
   function rulesMarkup(version) {
     if (version > 1) return rulesMarkup2();
     // Left column: house rules for v1.
-    let s = `<rect class="panel" x="113" y="881" width="1375" height="1092"/>`;
+    let s = `<rect class="panel" x="113" y="881" width="1375" height="${BOTTOM - 881}"/>`;
     s += text(155, 949, 34.4, 'ALL RULES', ' font-weight="bold"');
     const house = [
       [216, 1043, "Turn order is just the"], [217, 1084, 'list order, move the'],
@@ -213,7 +214,7 @@ const UI = (function () {
   };
 
   function rulesMarkup2() {
-    let s = `<rect class="panel" x="113" y="881" width="1375" height="1092"/>`;
+    let s = `<rect class="panel" x="113" y="881" width="1375" height="${BOTTOM - 881}"/>`;
     RULE_TABS.forEach(([id, label], i) => {
       const x = 113 + i * 275, on = id === rulesTab;
       s += `<g class="btn" data-tab="${id}"><rect x="${x}" y="881" width="275" height="96" fill="${on ? '#000' : '#fff'}"/>` +
@@ -261,7 +262,7 @@ const UI = (function () {
       boardMarkup() +
       coordsMarkup() +
       `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
-      `<rect class="panel" x="3590" y="73" width="1240" height="1180"/>` +
+      `<rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 - BY}"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       `<g id="logbtn"></g>` +
       `<g id="actions"></g>` +
@@ -320,7 +321,7 @@ const UI = (function () {
 
   // Version 2: a table with a row for each player and a column for each of their tanks, as drawn in Tanks.svg.
   // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
-  const TABLE = { x: 608, y: 73, name: 260, cell: 310 };
+  const TABLE = { x: 608, y: BY, name: 260, cell: 310 };
   // head / row: heights. star: its width. top / second: the two star lines. base: the range text. font: its size.
   const SIZES = {
     2: { head: 165, row: 271, star: 65, top: 6, second: 88, base: 248, font: 40 },
@@ -388,7 +389,7 @@ const UI = (function () {
 
   function turnsMarkup(state, ctx) {
     if (Rules.rulesOf(state).tanks > 1) return tankTable(state, ctx);
-    let s = `<rect class="panel" x="614" y="73" width="730" height="749"/>` +
+    let s = `<rect class="panel" x="614" y="${BY}" width="730" height="${822 - BY}"/>` +
       text(705, 160, FONT + 0.5, 'Available Turns') +
       text(1070, 194, 30.5, 'Action Point');
     state.players.forEach((p, i) => {

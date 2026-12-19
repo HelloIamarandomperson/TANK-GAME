@@ -44,7 +44,7 @@ range of 2 and its own stars (action points). The last player with a tank wins.
 
 The table at the top left has a row for each player and a column for each of their tanks, showing its stars,
 HP bar and range; the blue cell is the tank whose turn it is. #2 tanks have their own shape (hexagon hull, big
-round turret). The table and both tank shapes follow `Tanks.svg`.
+round turret). The table and the #2 shape follow `Tanks.svg`.
 
 - Player order is drawn at random when each game starts (including Play again). Turns go **one tank at a time**:
   everyone's #1 in order, then everyone's #2, and round again.
@@ -90,7 +90,7 @@ stars and no Detonate.
 | `rules.js` | Rules engine (pure functions, no DOM or network) |
 | `rules.test.js` | Rules unit tests: `node rules.test.js` |
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
-| `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` and `Tanks.svg` |
+| `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` |
 | `game.js` | Lobby, Ably sync and input handling |
 | `replay.js` | Replay codes and the list of past games (no DOM) |
 | `replay.test.js` | Replay tests: `node replay.test.js` |
