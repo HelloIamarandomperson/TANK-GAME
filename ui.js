@@ -322,13 +322,12 @@ const UI = (function () {
   // Version 2: a table with a row for each player and a column for each of their tanks, as drawn in Tanks.svg.
   // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
   const TABLE = { x: 608, y: BY, name: 260, cell: 310 };
-  // head / row: heights. star: its width. top / second: the two star lines. base: the range text. font: its size.
+  // head / row: heights. star: its width. top / second: the two star lines. base: the HP and range line. font: its size.
   const SIZES = {
     2: { head: 165, row: 271, star: 65, top: 6, second: 88, base: 248, font: 40 },
     3: { head: 135, row: 224, star: 54, top: 6, second: 72, base: 205, font: 36 },
     4: { head: 120, row: 168, star: 46, top: 6, second: 54, base: 162, font: 34 }
   };
-  const HP_BAR = ['#fff', '#ff0000', '#ff9900', '#34a853'];          // by HP left
 
   // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
   // They are drawn at full size until a line would not fit the cell.
@@ -344,14 +343,13 @@ const UI = (function () {
   }
 
   function tankCell(tank, x, y, current, z) {
-    const T = TABLE, col = TANK[tank.color], bar = 245, barTop = y + z.base - Math.round(z.font * 0.72) - 29;
-    const box = (w, fill) => `<rect x="${x + 21}" y="${barTop}" width="${w}" height="14" fill="${fill}" ${OUTLINE}/>`;
+    const T = TABLE, col = TANK[tank.color];
     return `<g data-tank="${esc(tank.id)}"${current ? ' class="current"' : ''}>` +
       `<title>${esc(tankName(tank))}: ${tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}` : 'destroyed'}</title>` +
       `<rect x="${x}" y="${y}" width="${T.cell}" height="${z.row}" ` +
       (current ? `fill="${col.pick}" stroke="${col.line}" stroke-width="7"/>` : `fill="#fff" ${OUTLINE}/>`) +
-      (tank.alive ? cellStars(tank, x, y, z) + box(bar, '#fff') + box(bar * tank.hp / Rules.MAX_HP, HP_BAR[tank.hp]) +
-        text(x + 71, y + z.base, z.font, `R = ${tank.range}`)
+      (tank.alive ? cellStars(tank, x, y, z) +
+        text(x + 21, y + z.base, z.font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve"')
         : text(x + T.cell / 2, y + z.row / 2 + 18, 52, 'destroyed', ' text-anchor="middle" fill="#888"')) +
       `</g>`;
   }
