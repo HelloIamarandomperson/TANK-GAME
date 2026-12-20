@@ -30,6 +30,9 @@ const UI = (function () {
   let logBox = null, logHtml = '';
   let rulesShown = '';         // version and top edge of the rules panel on screen
   let rulesTop = 881;          // where the version 2 rules panel starts: just under the tank table
+  let layout = 'wide';         // 'wide' (the original drawing), or on a small screen 'tall' (upright) or 'side' (sideways)
+  let LW = 1;                  // line weight factor: thicker board lines on a small screen, so they stay visible
+  let last = null;             // the last render's arguments, to redraw when the layout changes
   let rulesTab = 'turn';       // which topic of the version 2 rules is open
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -259,23 +262,23 @@ const UI = (function () {
       const line = e.target.closest('p[data-i]');
       if (line) handlers.onLog(+line.dataset.i);
     });
-    window.addEventListener('resize', placeLog);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('scroll', placeLog);
     svg.innerHTML =
       `<rect x="0" y="0" width="4904" height="2060" fill="#fff"/>` +
-      `<g id="rounds"></g>` +
-      `<g id="info"></g>` +
-      `<g id="turns"></g>` +
-      `<g id="rulesbox"></g>` +
-      boardMarkup() +
-      coordsMarkup() +
+      // Each part of the screen is its own group, so a small screen can move and enlarge it (see applyLayout).
+      `<g id="r-top"><g id="rounds"></g><g id="info"></g><g id="turns"></g></g>` +
+      `<g id="r-rules"><g id="rulesbox"></g></g>` +
+      `<g id="r-board">` + boardMarkup() + coordsMarkup() +
       `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
-      `<rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 + RIGHT_SHIFT - BY}"/>` +
+      `<g id="hits">${hitMarkup()}</g></g>` +
+      `<g id="r-log"><rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 + RIGHT_SHIFT - BY}"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
-      `<g id="logbtn"></g>` +
-      `<g id="actions" transform="translate(0 ${RIGHT_SHIFT})"></g>` +
-      `<g id="hits">${hitMarkup()}</g>`;
+      `<g id="logbtn"></g></g>` +
+      `<g id="r-actions"><g id="actions" transform="translate(0 ${RIGHT_SHIFT})"></g></g>`;
     rulesShown = '';
-    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits']) {
+    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits',
+      'r-top', 'r-rules', 'r-board', 'r-log', 'r-actions']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.rulesbox.addEventListener('click', e => {
@@ -431,7 +434,7 @@ const UI = (function () {
     let s = '';
     const ring = (x, y, color, dash) =>
       `<rect x="${BX + x * CELL + 7}" y="${BY + y * CELL + 7}" width="${CELL - 14}" height="${CELL - 14}" rx="14" ` +
-      `fill="none" stroke="${color}" stroke-width="10"${dash ? ' stroke-dasharray="14 12"' : ''}/>`;
+      `fill="none" stroke="${color}" stroke-width="${10 * LW}"${dash ? ' stroke-dasharray="14 12"' : ''}/>`;
     if (ctx.canAct && cur) {
       if (ctx.mode === 'move') {
         for (const c of Rules.moveTargets(state, cur.id)) {
@@ -450,7 +453,7 @@ const UI = (function () {
     }
     if (cur && cur.alive && state.phase === 'playing') {
       s += `<rect x="${BX + cur.x * CELL + 7}" y="${BY + cur.y * CELL + 7}" width="${CELL - 14}" height="${CELL - 14}" ` +
-        `fill="none" stroke="#000" stroke-width="5" stroke-dasharray="18 12" rx="6"/>`;
+        `fill="none" stroke="#000" stroke-width="${5 * LW}" stroke-dasharray="18 12" rx="6"/>`;
     }
     layers.hl.innerHTML = s;
     for (const r of layers.hits.children) r.classList.toggle('go', go.has(r.dataset.x + ',' + r.dataset.y));
@@ -493,7 +496,7 @@ const UI = (function () {
       }
     }
     const paths = (map, cap) => [...map].map(([color, d]) =>
-      `<path d="${d}" fill="none" stroke="${color}" stroke-width="6.5" stroke-linecap="${cap}"/>`).join('');
+      `<path d="${d}" fill="none" stroke="${color}" stroke-width="${6.5 * LW}" stroke-linecap="${cap}"/>`).join('');
     return paths(solid, 'square') + paths(dashed, 'butt');
   }
 
@@ -552,11 +555,12 @@ const UI = (function () {
   const LOG = { x: 3600, y: 232, w: 1220, h: 1006 + RIGHT_SHIFT };      // where it sits, in board drawing units
 
   function placeLog() {
-    const m = svg && logBox && svg.getScreenCTM();
+    const m = svg && logBox && layers['r-log'] && layers['r-log'].getScreenCTM();
     if (!m) return;
     logBox.style.width = LOG.w + 'px';
     logBox.style.height = LOG.h + 'px';
-    logBox.style.transform = `translate(${m.e + LOG.x * m.a}px, ${m.f + LOG.y * m.d}px) scale(${m.a})`;
+    // placed on the page, not the window, so it scrolls with a small screen's tall layout
+    logBox.style.transform = `translate(${m.e + LOG.x * m.a + window.scrollX}px, ${m.f + LOG.y * m.d + window.scrollY}px) scale(${m.a})`;
   }
 
   // One action per line, in chess-like notation (see the key above the log).
@@ -868,8 +872,76 @@ const UI = (function () {
   }
 
   // state = the board to draw (possibly a past one); ctx.history / ctx.round describe the game as it is now.
+  // ---------- small screens ----------
+  // The wide drawing is shrunk to fit the window. Once that would make board squares smaller than about 29 pixels
+  // and text smaller than about 8 (a window under 980 wide or 412 high, so a phone), the parts are rearranged and
+  // enlarged instead, and the page scrolls. Bigger screens keep the wide drawing exactly as it was.
+  const SMALL = 0.2;
+  function layoutFor(w, h) {
+    if (Math.min(w / 4904, h / 2060) >= SMALL) return 'wide';
+    return w >= h ? 'side' : 'tall';
+  }
+
+  // Each part: the box it covers in the wide drawing, then where it goes and how much bigger it gets.
+  // tall: everything in one column, the board first. side: the board with the actions and table beside it
+  // (sized so that row fits the screen's height), and the rules and log below.
+  function placements() {
+    const board = { x: 1560, y: 30, w: 2020, h: 2010 };
+    const actions = { x: 3580, y: 1390, w: 1260, h: 580 };
+    const log = { x: 3580, y: 40, w: 1260, h: 1340 };
+    const top = { x: 100, y: 30, w: 1400, h: rulesTop - 50 };
+    const rules = { x: 100, y: rulesTop - 10, w: 1400, h: BOTTOM - rulesTop + 30 };
+    const out = {}, put = (id, box, x, y, width) => { const k = width / box.w; out[id] = { box, x, y, k }; return y + box.h * k; };
+    if (layout === 'tall') {
+      let y = put('r-board', board, 0, 0, 2020) + 40;
+      y = put('r-actions', actions, 0, y, 2020) + 40;
+      const k = 2020 / 1400;                     // the table and rules keep their gap from the wide drawing
+      put('r-top', top, 0, y, 2020);
+      y = put('r-rules', rules, 0, y + (rules.y - top.y) * k, 2020) + 40;
+      y = put('r-log', log, 0, y, 2020) + 20;
+      return { out, w: 2020, h: y };
+    }
+    const right = 1720, rx = 2060;
+    let y = put('r-actions', actions, rx, 0, right) + 30;
+    put('r-top', top, rx, y, right);
+    const below = 2050;
+    const h1 = put('r-rules', rules, 0, below, 1820);
+    const h2 = put('r-log', log, 1860, below, rx + right - 1860);
+    put('r-board', board, 0, 0, 2020);
+    return { out, w: rx + right, h: Math.max(h1, h2) + 20, row: 2040 };
+  }
+
+  function applyLayout() {
+    const ids = ['r-top', 'r-rules', 'r-board', 'r-log', 'r-actions'];
+    document.body.classList.toggle('small', layout !== 'wide');
+    if (layout === 'wide') {
+      for (const id of ids) layers[id].removeAttribute('transform');
+      svg.setAttribute('viewBox', '0 0 4904 2060');
+      svg.style.width = svg.style.height = '';
+      return;
+    }
+    const p = placements();
+    for (const id of ids) {
+      const { box, x, y, k } = p.out[id];
+      layers[id].setAttribute('transform', `translate(${x} ${y}) scale(${k}) translate(${-box.x} ${-box.y})`);
+    }
+    svg.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`);
+    // tall: as wide as the screen. side: small enough that the board row fits the screen's height.
+    const width = layout === 'tall' ? window.innerWidth : Math.min(window.innerWidth, window.innerHeight * p.w / p.row);
+    svg.style.width = width + 'px';
+    svg.style.height = width * p.h / p.w + 'px';
+  }
+
+  function onResize() {
+    if (last && layoutFor(window.innerWidth, window.innerHeight) !== layout) render(last[0], last[1]);
+    else { if (last) applyLayout(); placeLog(); }
+  }
+
   function render(state, ctx) {
     if (!svg || !state) return;
+    last = [state, ctx];
+    const mode = layoutFor(window.innerWidth, window.innerHeight);
+    if (mode !== layout) { layout = mode; LW = mode === 'wide' ? 1 : 2; }
     const key = state.startedAt;
     if (key !== gameKey) {           // a new game: forget the old tank sprites
       gameKey = key;
@@ -898,6 +970,8 @@ const UI = (function () {
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);
     fitTags(layers.turns);
     fitTags(layers.info);
+    applyLayout();
+    placeLog();
   }
 
   return { init, render, tankChip, copyText, showLine, TANK };
