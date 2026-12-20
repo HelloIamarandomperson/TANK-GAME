@@ -11,6 +11,11 @@ browser as static files; players only exchange small game-state messages through
 2. Open `index.html` (double-click, or serve the folder with any static server).
 3. Enter a name. Send the page's link (it contains `?room=XXXXX`) to the other players.
 4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 4 players).
+   The lobby is saved, so it can fill up over a day: closing the page keeps your seat, tank and host role, and
+   typing the same name when you come back takes them again. While the host is away, anyone seated who is
+   online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 4 seats
+   play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
+   days or weeks", or the saved lobby only lasts a couple of minutes once everyone has gone.)
 
 Extra things:
 - `index.html?local` plays all four players hot-seat on one screen, with no network.
@@ -114,6 +119,8 @@ and no Detonate.
 | `game.js` | Lobby, Ably sync and input handling |
 | `replay.js` | Replay codes and the list of past games (no DOM) |
 | `replay.test.js` | Replay tests: `node replay.test.js` |
+| `lobby.js` | The saved lobby: seats, tanks and host before a game starts (no DOM) |
+| `lobby.test.js` | Lobby tests: `node lobby.test.js` |
 | `viewer.js` | The replay screen (`index.html?replay`) |
 | `ably.min.js` | Ably browser SDK (`@ably/pubsub-device`), vendored |
 | `config.js` | Your Ably key (git-ignored, see `config.example.js`) |
@@ -146,8 +153,9 @@ carry on, including the log.
 After each action, the player whose turn it is applies it locally with `rules.js` and publishes the
 full new game state. Everyone else adopts the newest snapshot. There are two Ably channels per room:
 
-- `tank:ROOM` carries only game states. With the rule above, Ably stores the newest one, and every page
-  attaches with `rewind=1` to receive it.
+- `tank:ROOM` carries game states, and before a game starts the saved lobby (`lobby.js`). With the rule above,
+  Ably stores the newest message, and every page attaches with `rewind=1` to receive it. Each page merges the
+  lobby seat by seat (newest change wins) and sends back anything the stored copy is missing.
 - `tank-live:ROOM` carries who is online (presence) and "sync" requests. Nothing on it is stored. While
   someone is online they also answer a joining page with their copy of the game.
 

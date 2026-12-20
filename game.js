@@ -8,8 +8,10 @@
 //   tank:ROOM       only game states. A dashboard channel rule ("persist last message" on
 //                   the "tank:*" match expression) makes Ably keep the newest one, and every client attaches
 //                   with rewind=1 to receive it. That is what lets a game be picked up days later.
+//                   Before a game starts it holds the lobby instead (see lobby.js), so seats, tanks and
+//                   the host are kept while people come and go.
 //   tank-live:ROOM  presence + "sync" requests, never stored. While someone is online, they answer a
-//                   joining client with their state, so it also works without the stored copy.
+//                   joining client with their state (or lobby), so it also works without the stored copy.
 (() => {
   'use strict';
 
@@ -60,10 +62,14 @@
   let outdated = false;        // the room has moved to a newer version than this page: stop touching it
   let overDismissed = false;
   let present = new Set();     // seat ids currently online in the room
-  let members = [];            // lobby members [{ id, name, ts }]
+  let visitors = new Map();    // online now: seat id -> name (also people without a lobby seat)
+  let seats = new Map();       // the saved lobby before a game starts: seat id -> seat (see lobby.js)
+  let clockSkew = 0;           // server time minus this computer's clock
+  let lobbyTimer = null, gotStored = null;
   let stateCh = null, liveCh = null, replyTimer = null;
   let presenceReady = false, claimAsked = false;
-  let joinedAt = Date.now();   // when this page joined the room (server time); decides who hosts
+  let joinedAt = Date.now();   // when this page joined the room (server time)
+  const now = () => Date.now() + clockSkew;
 
   const shown = () => view || st;      // what is drawn: the draft if there is one
   const cur = () => st && st.players[st.turn];
@@ -263,20 +269,56 @@
   $('keyStep').hidden = !!ablyKey();
   $('joinBtn').onclick = join;
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
-  $('startBtn').onclick = () => { if (lobbyReady()) startGame(roster()); };
+  $('startBtn').onclick = () => { if (lobbyReady() && Lobby.canStart(seats, myId, present)) startGame(roster()); };
+  $('leaveBtn').onclick = () => changeSeat(Lobby.leave(myId, now()));
+  $('sitBtn').onclick = () => changeSeat(Lobby.sit(myId, myName, now()));
 
-  // The first four people in the room (in join order) are the players. Turn order is drawn at the start.
-  const seated = () => members.slice(0, 4);
+  // The first four seats (in join order) are the players, online or not. Turn order is drawn at the start.
+  const seated = () => Lobby.players(seats);
   const roster = () => seated().map(m => ({ id: m.id, name: m.name, color: m.color }));
-  const lobbyReady = () => seated().length >= 2 && seated().every(m => m.color);
+  const lobbyReady = () => Lobby.ready(seats);
   const colorName = c => c.charAt(0).toUpperCase() + c.slice(1);
 
+  // ---- the saved lobby ----
+  // Our copy goes to the stored channel, so whoever opens the room later gets it back.
+  function saveLobby() {
+    clearTimeout(lobbyTimer); lobbyTimer = null;
+    if (st || outdated || !stateCh) return;
+    stateCh.publish('lobby', Lobby.record(seats)).catch(() => {});
+  }
+
+  function changeSeat(seat) {
+    if (st) return;
+    seats.set(seat.id, seat);
+    saveLobby();
+    renderLobby();
+  }
+
+  // Someone's copy of the lobby: take what is newer in it, and send back what it is missing.
+  function onLobbyMsg(msg) {
+    const rec = msg.data;
+    if (st || outdated || !rec || rec.v !== 1) return;
+    if (gotStored) gotStored();
+    const changed = Lobby.merge(seats, rec);
+    if (!presenceReady) return;                  // still joining: join() publishes once it is in
+    if (Lobby.ahead(seats, rec)) { if (!lobbyTimer) lobbyTimer = setTimeout(saveLobby, 100 + Math.random() * 400); }
+    else { clearTimeout(lobbyTimer); lobbyTimer = null; }
+    // Two people clicked the same tank at once: whoever picked first keeps it, so clear ours.
+    const mine = seats.get(myId), shownMine = Lobby.view(seats).find(m => m.id === myId);
+    if (mine && !mine.gone && mine.color && shownMine && !shownMine.color) { changeSeat(Lobby.pick(mine, null, now())); return; }
+    if (changed) renderLobby();
+  }
+
   function pickColor(c) {
-    return liveCh.presence.update({ name: myName, pid: myId, joinedAt, color: c });
+    const mine = seats.get(myId);
+    if (mine && !mine.gone) changeSeat(Lobby.pick(mine, c, now()));
+    return Promise.resolve();
   }
 
   function renderLobby() {
-    const players = seated();
+    if (!presenceReady || st) return;
+    const members = Lobby.view(seats);
+    const players = members.slice(0, Lobby.SEATS);
     const iAmSeated = players.some(m => m.id === myId);
     const mine = members.find(m => m.id === myId);
 
@@ -296,55 +338,63 @@
       picks.appendChild(b);
     }
 
-    // Everyone in the room, in join order.
+    // Everyone with a seat, in join order, then anyone online without one. Seats stay while their
+    // owner is away, so the lobby can fill up over a day.
+    const host = players[0];
+    const isHost = !!host && host.id === myId;
     const list = $('roster');
     list.innerHTML = '';
-    members.forEach((m, i) => {
+    const row = (m, note, removable) => {
       const li = document.createElement('li');
-      const seat = i < 4;
       const chip = m.color ? UI.tankChip(m.color, 44) : '<svg width="44" height="40"></svg>';
       const bg = m.color ? UI.TANK[m.color].tag : '#eee';
-      const note = [i === 0 ? 'host' : '', m.id === myId ? 'you' : '', !seat ? 'watching (room is full)' : (m.color ? '' : 'choosing a tank\u2026')]
-        .filter(Boolean).join(', ');
       li.innerHTML = `<span>${chip}</span><span class="tag" style="background:${bg}"></span><em></em>`;
       li.querySelector('.tag').textContent = m.name;
       li.querySelector('em').textContent = note;
+      if (removable) {
+        const b = document.createElement('button');
+        b.className = 'remove';
+        b.textContent = 'Remove';
+        b.onclick = () => changeSeat(Lobby.leave(m.id, now()));
+        li.appendChild(b);
+      }
       list.appendChild(li);
+    };
+    members.forEach((m, i) => {
+      const note = [i === 0 ? 'host' : '', m.id === myId ? 'you' : '', present.has(m.id) ? '' : 'away',
+        i >= Lobby.SEATS ? 'watching (room is full)' : (m.color ? '' : 'choosing a tank\u2026')].filter(Boolean).join(', ');
+      row(m, note, isHost && m.id !== myId);
     });
+    for (const [id, name] of visitors) {
+      if (!seats.has(id) || seats.get(id).gone) row({ id, name, color: null }, id === myId ? 'you, watching' : 'watching', false);
+    }
+    $('leaveBtn').hidden = !mine;
+    $('sitBtn').hidden = !!mine;
 
-    const host = players[0];
-    const isHost = !!host && host.id === myId;
+    const can = Lobby.canStart(seats, myId, present);
     const waiting = players.filter(m => !m.color).map(m => m.name);
-    $('startBtn').hidden = !isHost;
+    $('startBtn').hidden = !can;
     $('startBtn').disabled = !lobbyReady();
-    $('lobbyHint').textContent = isHost
-      ? (players.length < 2 ? 'Waiting for at least one more player\u2026'
-        : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
-        : `Start when everyone is here (${players.length}/4). Turn order is drawn at random.`)
-      : (host ? `Waiting for ${host.name} to start the game\u2026` : '');
+    $('lobbyHint').textContent = can
+      ? (isHost ? '' : `${host.name} is away, so you can start the game. `) +
+        (players.length < 2 ? 'Waiting for at least one more player\u2026'
+          : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
+          : `Start when everyone is in (${players.length}/4). Turn order is drawn at random.`)
+      : host ? `Waiting for ${host.name} to start the game\u2026`
+      : 'Take a seat to play.';
   }
 
-  async function refreshPresence() {
-    const list = await liveCh.presence.get();
-    const byPid = new Map();
-    for (const m of list) {
-      const d = m.data || {};
-      const pid = d.pid || m.clientId;
-      const rec = { id: pid, name: d.name || 'Player', joinedAt: d.joinedAt || m.timestamp, want: d.color || null, ts: m.timestamp };
-      const prev = byPid.get(pid);
-      if (!prev || rec.ts > prev.ts) byPid.set(pid, rec);        // newest message for that player wins
-    }
-    // Two people can click the same tank at once: whoever's pick reached Ably first keeps it.
-    const owner = new Map();
-    [...byPid.values()].filter(m => m.want).sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1))
-      .forEach(m => { if (!owner.has(m.want)) owner.set(m.want, m.id); });
-    for (const m of byPid.values()) m.color = m.want && owner.get(m.want) === m.id ? m.want : null;
+  // Who is online right now. Presence only says who is here; the seats themselves are in the saved lobby.
+  const onlineOf = list => {
+    const names = new Map();
+    for (const m of list) { const d = m.data || {}; names.set(d.pid || m.clientId, d.name || 'Player'); }
+    return names;
+  };
 
-    members = [...byPid.values()].sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1));
-    present = new Set(byPid.keys());
+  async function refreshPresence() {
+    visitors = onlineOf(await liveCh.presence.get());
+    present = new Set(visitors.keys());
     presenceReady = true;
-    const me = byPid.get(myId);
-    if (me && me.want && !me.color && !st) pickColor(null).catch(() => {});   // lost the race: clear it
     renderLobby();
     if (st) render();
     renderClaim();
@@ -356,7 +406,7 @@
     myId = pid;
     sessionStorage.setItem('tank_id', pid);
     $('claim').hidden = true;
-    if (liveCh) liveCh.presence.update({ name: myName, pid, joinedAt, color: null }).catch(() => {});
+    if (liveCh) liveCh.presence.update({ name: myName, pid, joinedAt }).catch(() => {});
     message = '';
     render();
     showOver();
@@ -401,13 +451,14 @@
       return;
     }
     clearTimeout(replyTimer);                    // someone already answered a sync request
+    if (gotStored) gotStored();
     if (Rules.newer(s, st)) adopt(s, false);     // also ignores the echo of our own publish
   }
 
   function onSyncMsg(msg) {
-    if (msg.clientId === connId || !st || outdated) return;
+    if (msg.clientId === connId || outdated || !(st || (presenceReady && seats.size))) return;
     clearTimeout(replyTimer);
-    replyTimer = setTimeout(() => liveCh.publish('state', st), 40 + Math.random() * 300);
+    replyTimer = setTimeout(() => (st ? liveCh.publish('state', st) : liveCh.publish('lobby', Lobby.record(seats))), 40 + Math.random() * 300);
   }
 
   async function join() {
@@ -428,6 +479,7 @@
     try {
       const client = AblyPubSub.createClient({ key: ablyKey(), clientId: connId });
       try { joinedAt = await client.time(); } catch (e) { joinedAt = Date.now(); }   // server clock, so everyone's order agrees
+      clockSkew = joinedAt - Date.now();
       client.connection.on(change => {
         if (change.current === 'disconnected' || change.current === 'suspended') { offline = true; render(); }
         else if (change.current === 'connected' && offline) { offline = false; liveCh.publish('sync', {}); refreshPresence(); }
@@ -439,13 +491,30 @@
       // rewind=1: on attach, Ably hands us the newest stored game state (if there is one).
       stateCh = client.channels.get('tank:' + room, { params: { rewind: '1' } });
       liveCh = client.channels.get('tank-live:' + room);
+      const stored = new Promise(resolve => { gotStored = resolve; setTimeout(resolve, 1500); });
       await stateCh.subscribe('state', onStateMsg);
+      await stateCh.subscribe('lobby', onLobbyMsg);
       await liveCh.subscribe('state', onStateMsg);
+      await liveCh.subscribe('lobby', onLobbyMsg);
       await liveCh.subscribe('sync', onSyncMsg);
+      liveCh.publish('sync', {});                // ask anyone online for the game or lobby too
+      await stored;                              // the stored game or lobby, if there is one (or give up waiting)
+      gotStored = null;
+      if (!st) {
+        // Your seat in the lobby: the one this tab had, else a free one with your name, else a new one.
+        const mine = seats.get(myId);
+        if (!mine || mine.gone) {
+          const back = Lobby.seatFor(seats, name, new Set(onlineOf(await liveCh.presence.get()).keys()));
+          if (back) { myId = back; sessionStorage.setItem('tank_id', back); }
+        }
+        const seat = seats.get(myId);
+        if (!seat || seat.gone) seats.set(myId, Lobby.sit(myId, name, now()));
+        else if (seat.name !== name) seats.set(myId, Lobby.rename(seat, name, now()));
+      }
       await liveCh.presence.subscribe(() => { refreshPresence().catch(() => {}); });
-      await liveCh.presence.enter({ name, pid: myId, joinedAt, color: null });
+      await liveCh.presence.enter({ name, pid: myId, joinedAt });
       await refreshPresence();
-      liveCh.publish('sync', {});                // also ask anyone online who has a newer state
+      saveLobby();
       $('stepName').hidden = true;
       $('stepRoom').hidden = false;
       $('lobbyMsg').textContent = '';
