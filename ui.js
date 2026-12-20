@@ -7,6 +7,9 @@ const UI = (function () {
   const TINT = 0.09;                                       // how see-through the range fill and name tags are
   const BX = 1584, BY = 47.4, CELL = 147.1, N = Rules.BOARD;   // board origin + cell pitch
   const BOTTOM = BY + N * CELL;      // panels beside the board start and end level with it
+  const GAP = 40;                    // space between the tank table and the rules panel
+  // The right column (log above, actions below) is drawn for a bottom edge of 1850; move it down to end level with the board.
+  const RIGHT_SHIFT = BOTTOM - 1850;
   const FONT = 38.5;
   const BLUE_STAR = '#6d9eeb';
   const NUMBERS = ['#1', '#2'];                              // a player's two tanks
@@ -25,7 +28,8 @@ const UI = (function () {
   const tankEls = new Map();
   let gameKey = null;
   let logBox = null, logHtml = '';
-  let rulesShown = 0;          // version of the rules panel on screen
+  let rulesShown = '';         // version and top edge of the rules panel on screen
+  let rulesTop = 881;          // where the version 2 rules panel starts: just under the tank table
   let rulesTab = 'turn';       // which topic of the version 2 rules is open
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -213,14 +217,17 @@ const UI = (function () {
       text(165, 1910, 34, 'Based on the game by Luke Muscat and Joe Gatling.', ' fill="#666"')
   };
 
+  // The pages are drawn for a panel starting at 881; when it starts elsewhere the page moves half as far,
+  // so the room it gains or loses is shared between the space above and below it.
   function rulesMarkup2() {
-    let s = `<rect class="panel" x="113" y="881" width="1375" height="${BOTTOM - 881}"/>`;
+    const top = rulesTop;
+    let s = `<rect class="panel" x="113" y="${top}" width="1375" height="${BOTTOM - top}"/>`;
     RULE_TABS.forEach(([id, label], i) => {
       const x = 113 + i * 275, on = id === rulesTab;
-      s += `<g class="btn" data-tab="${id}"><rect x="${x}" y="881" width="275" height="96" fill="${on ? '#000' : '#fff'}"/>` +
-        text(x + 137.5, 945, 44, label, ` text-anchor="middle"${on ? ' fill="#fff" font-weight="bold"' : ''}`) + `</g>`;
+      s += `<g class="btn" data-tab="${id}"><rect x="${x}" y="${top}" width="275" height="96" fill="${on ? '#000' : '#fff'}"/>` +
+        text(x + 137.5, top + 64, 44, label, ` text-anchor="middle"${on ? ' fill="#fff" font-weight="bold"' : ''}`) + `</g>`;
     });
-    return s + RULE_PAGES[rulesTab]();
+    return s + `<g transform="translate(0 ${(top - 881) / 2})">${RULE_PAGES[rulesTab]()}</g>`;
   }
 
   function boardMarkup() {
@@ -262,18 +269,18 @@ const UI = (function () {
       boardMarkup() +
       coordsMarkup() +
       `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
-      `<rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 - BY}"/>` +
+      `<rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 + RIGHT_SHIFT - BY}"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       `<g id="logbtn"></g>` +
-      `<g id="actions"></g>` +
+      `<g id="actions" transform="translate(0 ${RIGHT_SHIFT})"></g>` +
       `<g id="hits">${hitMarkup()}</g>`;
-    rulesShown = 0;
+    rulesShown = '';
     for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits']) {
       layers[id] = svg.querySelector('#' + id);
     }
     layers.rulesbox.addEventListener('click', e => {
       const tab = e.target.closest && e.target.closest('[data-tab]');
-      if (tab) { rulesTab = tab.dataset.tab; layers.rulesbox.innerHTML = rulesMarkup(rulesShown); }
+      if (tab) { rulesTab = tab.dataset.tab; layers.rulesbox.innerHTML = rulesMarkup(parseInt(rulesShown, 10)); }
     });
     layers.hits.addEventListener('click', e => {
       const t = e.target;
@@ -323,22 +330,31 @@ const UI = (function () {
   // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
   const TABLE = { x: 608, y: BY, name: 260, cell: 310 };
   // head / row: heights. star: its width. top / second: the two star lines. base: the HP and range line. font: its size.
+  // The black stars start as far below the cell's top as the HP line ends above its bottom.
   const SIZES = {
-    2: { head: 165, row: 271, star: 65, top: 6, second: 88, base: 248, font: 40 },
-    3: { head: 135, row: 224, star: 54, top: 6, second: 72, base: 205, font: 36 },
-    4: { head: 120, row: 168, star: 46, top: 6, second: 54, base: 162, font: 34 }
+    2: { head: 165, row: 271, star: 65, top: 22, second: 105, base: 249, font: 40 },
+    3: { head: 135, row: 224, star: 54, top: 18, second: 86, base: 206, font: 36 },
+    4: { head: 120, row: 168, star: 46, top: 14, second: 70, base: 154, font: 34 }
   };
+  const sizesOf = state => SIZES[Rules.rosterOf(state).length] || SIZES[4];
+  const tableBottom = state => TABLE.y + sizesOf(state).head + Rules.rosterOf(state).length * sizesOf(state).row;
 
   // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
-  // They are drawn at full size until a line would not fit the cell.
+  // They are drawn at full size until a line would not fit the cell, and each line is centred in the cell.
   function cellStars(tank, left, top, z) {
     const counted = tank.blue > 6, blue = counted ? 1 : tank.blue;
     const wide = Math.min(z.star, (TABLE.cell - 28) / (Math.max(tank.ap, counted ? 4 : blue, 1) * 1.08));
-    const at = (i, line, fill) => starAt(left + 14 + wide / 2 + i * wide * 1.08, top + line + z.star * 0.475, wide / 67.7, fill, ` ${OUTLINE}`);
+    const start = n => left + (TABLE.cell - (n * 1.08 - 0.08) * wide) / 2;
+    const at = (i, n, line, fill) => starAt(start(n) + wide / 2 + i * wide * 1.08, top + line + z.star * 0.475, wide / 67.7, fill, ` ${OUTLINE}`);
     let s = '';
-    for (let i = 0; i < tank.ap; i++) s += at(i, z.top, '#000');
-    for (let i = 0; i < blue; i++) s += at(i, z.second, BLUE_STAR);
-    if (counted) s += text(left + 24 + wide, top + z.second + z.star * 0.475 + z.font * 0.36, z.font, `× ${tank.blue}`, ` fill="${BLUE_STAR}"`);
+    for (let i = 0; i < tank.ap; i++) s += at(i, tank.ap, z.top, '#000');
+    if (counted) {                                         // one star and its count, centred together
+      const label = `× ${tank.blue}`, gap = 10, left0 = left + (TABLE.cell - wide - gap - label.length * z.font * 0.55) / 2;
+      s += starAt(left0 + wide / 2, top + z.second + z.star * 0.475, wide / 67.7, BLUE_STAR, ` ${OUTLINE}`) +
+        text(left0 + wide + gap, top + z.second + z.star * 0.475 + z.font * 0.36, z.font, label, ` fill="${BLUE_STAR}"`);
+    } else {
+      for (let i = 0; i < blue; i++) s += at(i, blue, z.second, BLUE_STAR);
+    }
     return s;
   }
 
@@ -349,13 +365,13 @@ const UI = (function () {
       `<rect x="${x}" y="${y}" width="${T.cell}" height="${z.row}" ` +
       (current ? `fill="${col.pick}" stroke="${col.line}" stroke-width="7"/>` : `fill="#fff" ${OUTLINE}/>`) +
       (tank.alive ? cellStars(tank, x, y, z) +
-        text(x + 21, y + z.base, z.font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve"')
+        text(x + T.cell / 2, y + z.base, z.font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve" text-anchor="middle"')
         : text(x + T.cell / 2, y + z.row / 2 + 18, 52, 'destroyed', ' text-anchor="middle" fill="#888"')) +
       `</g>`;
   }
 
   function tankTable(state, ctx) {
-    const T = TABLE, players = Rules.rosterOf(state), z = SIZES[players.length] || SIZES[4];
+    const T = TABLE, players = Rules.rosterOf(state), z = sizesOf(state);
     const cur = state.phase === 'playing' ? state.players[state.turn] : null;
     const column = n => T.x + T.name + (n - 1) * T.cell;
     const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" ${OUTLINE}/>`;
@@ -533,7 +549,7 @@ const UI = (function () {
 
   // ---- the log panel ----
   // An HTML box laid over the panel on the right, so it can be scrolled with a wheel or a finger.
-  const LOG = { x: 3600, y: 232, w: 1220, h: 1006 };      // where it sits, in board drawing units
+  const LOG = { x: 3600, y: 232, w: 1220, h: 1006 + RIGHT_SHIFT };      // where it sits, in board drawing units
 
   function placeLog() {
     const m = svg && logBox && svg.getScreenCTM();
@@ -862,8 +878,13 @@ const UI = (function () {
     }
     const cur = state.players[state.turn];
 
-    if (rulesShown !== Rules.versionOf(state)) layers.rulesbox.innerHTML = rulesMarkup(rulesShown = Rules.versionOf(state));
-    layers.rounds.innerHTML = text(319, 145, 31, `Round ${state.round}`);
+    const version = Rules.versionOf(state);
+    if (Rules.rulesOf(state).tanks > 1) rulesTop = tableBottom(state) + GAP;
+    if (rulesShown !== `${version}:${rulesTop}`) {
+      rulesShown = `${version}:${rulesTop}`;
+      layers.rulesbox.innerHTML = rulesMarkup(version);
+    }
+    layers.rounds.innerHTML = text(113, 202, 34, `Round ${state.round}`);   // on the same left edge as Room and You, 60 above Room
     layers.turns.innerHTML = turnsMarkup(state, ctx);
     layers.info.innerHTML = infoMarkup(state, ctx);
     highlights(state, ctx, cur);
