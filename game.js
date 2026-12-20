@@ -261,6 +261,8 @@
   }
 
   // ---- online lobby ----
+  // A cached old index.html with this newer file: it would fail half way, so say so instead.
+  if (typeof Lobby === 'undefined') { $('lobbyMsg').textContent = 'This page is out of date. Please reload it.'; return; }
   $('lobbyRoom').textContent = room;
   $('inviteUrl').value = location.href;
   $('nameInput').value = myName;
@@ -371,6 +373,9 @@
     $('leaveBtn').hidden = !mine;
     $('sitBtn').hidden = !!mine;
 
+    $('lobbyWarn').textContent = oldPages.length
+      ? `${oldPages.join(', ')} ${oldPages.length > 1 ? 'have' : 'has'} an older copy of this page open, so tank picks can't reach everyone. Ask them to reload the page.`
+      : '';
     const can = Lobby.canStart(seats, myId, present);
     const waiting = players.filter(m => !m.color).map(m => m.name);
     $('startBtn').hidden = !can;
@@ -390,10 +395,15 @@
     for (const m of list) { const d = m.data || {}; names.set(d.pid || m.clientId, d.name || 'Player'); }
     return names;
   };
+  // People whose page is older than the saved lobby (it sent tank picks another way), so their picks and ours
+  // can't reach each other until they reload the page.
+  let oldPages = [];
 
   async function refreshPresence() {
-    visitors = onlineOf(await liveCh.presence.get());
+    const list = await liveCh.presence.get();
+    visitors = onlineOf(list);
     present = new Set(visitors.keys());
+    oldPages = list.filter(m => !(m.data && m.data.lobby >= Lobby.FORMAT)).map(m => (m.data && m.data.name) || 'Someone');
     presenceReady = true;
     renderLobby();
     if (st) render();
@@ -428,7 +438,7 @@
     myId = pid;
     sessionStorage.setItem('tank_id', pid);
     $('claim').hidden = true;
-    if (liveCh) liveCh.presence.update({ name: myName, pid, joinedAt }).catch(() => {});
+    if (liveCh) liveCh.presence.update({ name: myName, pid, joinedAt, lobby: Lobby.FORMAT }).catch(() => {});
     message = '';
     render();
     showOver();
@@ -514,11 +524,11 @@
       stateCh = client.channels.get('tank:' + room, { params: { rewind: '1' } });
       liveCh = client.channels.get('tank-live:' + room);
       const stored = new Promise(resolve => { gotStored = resolve; setTimeout(resolve, 1500); });
-      await stateCh.subscribe('state', onStateMsg);
-      await stateCh.subscribe('lobby', onLobbyMsg);
-      await liveCh.subscribe('state', onStateMsg);
-      await liveCh.subscribe('lobby', onLobbyMsg);
-      await liveCh.subscribe('sync', onSyncMsg);
+      // One listener per channel, for every message name, added before the channel attaches. With a separate
+      // listener per name, the stored message (rewind) could arrive between the first and the second one and be missed.
+      const onMsg = msg => (msg.name === 'state' ? onStateMsg(msg) : msg.name === 'lobby' ? onLobbyMsg(msg) : msg.name === 'sync' ? onSyncMsg(msg) : null);
+      await stateCh.subscribe(onMsg);
+      await liveCh.subscribe(onMsg);
       liveCh.publish('sync', {});                // ask anyone online for the game or lobby too
       await stored;                              // the stored game or lobby, if there is one (or give up waiting)
       gotStored = null;
@@ -535,7 +545,7 @@
         else if (seat.name !== name) seats.set(myId, Lobby.rename(seat, name, now()));
       }
       await liveCh.presence.subscribe(() => { refreshPresence().catch(() => {}); });
-      await liveCh.presence.enter({ name, pid: myId, joinedAt });
+      await liveCh.presence.enter({ name, pid: myId, joinedAt, lobby: Lobby.FORMAT });
       await refreshPresence();
       saveLobby();
       $('stepName').hidden = true;

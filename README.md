@@ -179,6 +179,11 @@ The repo has no key in it (`config.js` is git-ignored), so the hosted site asks 
 
 Locally, keep your key in `config.js` (copy `config.example.js`); it is only used on your machine.
 
+GitHub Pages lets browsers keep files for up to 10 minutes. The script tags in `index.html` end in `?v=` and a
+number: change that number with each release, so a browser fetches all the new files together instead of mixing
+new ones with cached old ones (an old and a new page in the same lobby can't see each other's tank picks; the
+lobby warns about it).
+
 The key is readable by anyone who has it, so restrict it in the Ably dashboard to publish, subscribe and
 presence on the `tank:*` and `tank-live:*` channels, and rotate it if it leaks. Netlify or Cloudflare Pages
 work the same way.
