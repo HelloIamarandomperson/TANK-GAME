@@ -13,6 +13,7 @@
   'use strict';
 
   const SEATS = 4;
+  const FORMAT = 1;          // sent in presence, so a page can tell who is on an older page without the saved lobby
 
   // Merge record b into the map of seats a (id -> seat). Returns true if anything in a changed.
   function merge(a, b) {
@@ -79,5 +80,5 @@
   const pick = (seat, color, now) => Object.assign({}, seat, { color, colorAt: now, ts: now });
   const leave = (id, now) => ({ id, gone: true, ts: now });
 
-  return { SEATS, merge, ahead, record, view, players, host, canStart, ready, freeSeats, seatFor, sit, rename, pick, leave };
+  return { SEATS, FORMAT, merge, ahead, record, view, players, host, canStart, ready, freeSeats, seatFor, sit, rename, pick, leave };
 });
