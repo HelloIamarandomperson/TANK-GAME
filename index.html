@@ -40,6 +40,7 @@
     #stage { display: none; width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; }
     body.playing #stage { display: block; }
     body.playing #lobby { display: none; }
+    body.small #stage { margin: 0 auto; }   /* small screens: ui.js sets its size, and the page scrolls */
     #stage text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; }
     .panel, .cell { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; }
     .panel { fill: #fff; }
@@ -52,7 +53,7 @@
     .hit.go { cursor: pointer; }
     .hit.go:hover { fill-opacity: .12; }
     /* the game log: sized in board drawing units, then scaled and placed by ui.js */
-    #gamelog { position: fixed; left: 0; top: 0; transform-origin: 0 0; overflow-y: auto; box-sizing: border-box;
+    #gamelog { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow-y: auto; box-sizing: border-box;
       padding: 0 30px; font-size: 36px; line-height: 1.35; scrollbar-width: auto; }
     #gamelog h4 { margin: 18px 0 6px; font-size: 32px; color: #555; border-bottom: 2px solid #ccc; }
     #gamelog h4:first-child { margin-top: 0; }
