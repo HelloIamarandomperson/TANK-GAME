@@ -11,7 +11,7 @@ const UI = (function () {
   // The right column (log above, actions below) is drawn for a bottom edge of 1850; move it down to end level with the board.
   const RIGHT_SHIFT = BOTTOM - 1850;
   const FONT = 38.5;
-  const BLUE_STAR = '#6d9eeb';
+  const BLUE_STAR = '#1a73e8';
   const NUMBERS = ['#1', '#2'];                              // a player's two tanks
 
   // Colours sampled from the original svg.
