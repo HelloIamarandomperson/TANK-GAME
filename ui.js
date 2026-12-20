@@ -163,19 +163,19 @@ const UI = (function () {
   const RULE_PAGES = {
     turn: () =>
       ruleHead(1100, 'One tank at a time') +
-      ruleLines(165, 1175, ['Everyone’s #1 goes, then everyone’s #2.']) +
-      ruleHead(1325, 'Stars at the start of a turn') +
-      ruleStars(1, 165, 1410) + text(280, 1410, 44, 'on a normal square') +
+      ruleLines(165, 1175, ['All #1 tanks go, then all #2 tanks.']) +
+      ruleHead(1325, 'Gain stars when your turn starts') +
+      ruleStars(1, 165, 1410) + text(280, 1410, 44, 'outside the grey centre') +
       ruleStars(2, 165, 1485) + text(280, 1485, 44, 'in the grey centre') +
       ruleHead(1635, 'Commit') +
-      ruleLines(165, 1710, ['Undo and Redo as much as you like.', 'Nothing happens until you Commit,', 'and that ends the turn.']),
+      ruleLines(165, 1710, ['Undo and Redo freely.', 'Press Commit to lock in and end the turn.']),
     actions: () => {
       const rows = [
-        ['Move', 1, ['1 or 2 squares up, down, left or right,', 'not through tanks.']],
-        ['Shoot', 1, ['An opponent’s tank in range loses 1 HP.', 'Each target once per turn.']],
-        ['Give', 1, ['Hand 1 star to a tank in range.']],
-        ['Increase range', 1, ['+1 range.']],
-        ['Detonate', 0, ['Blow up this tank. Tanks right beside it', 'lose 1 HP, yours too.']]
+        ['Move', 1, ['1 or 2 squares up, down, left or right.', 'Tanks block the way.']],
+        ['Shoot', 1, ['Take 1 HP from an opponent’s tank in range.', 'Each target once per turn.']],
+        ['Give', 1, ['Give 1 star to a tank in range.']],
+        ['Increase range', 1, ['Add 1 to this tank’s range.']],
+        ['Detonate', 0, ['Destroy this tank. Each tank beside it', '(not diagonally) loses 1 HP, yours too.']]
       ];
       let s = '', y = 1075;
       for (const [name, cost, lines] of rows) {
@@ -188,28 +188,28 @@ const UI = (function () {
     },
     stars: () =>
       ruleHead(1100, 'Each tank has its own stars') +
-      ruleLines(165, 1175, ['An action costs 1 star.']) +
+      ruleLines(165, 1175, ['Each action costs 1 star.']) +
       ruleStars(6, 165, 1330) + text(470, 1330, 48, 'Black', ' font-weight="bold"') +
-      ruleLines(165, 1405, ['A tank holds 6 at most.', 'These are always spent first.']) +
+      ruleLines(165, 1405, ['At most 6 per tank.', 'Always spent first.']) +
       ruleStars(3, 165, 1620, BLUE_STAR) + text(470, 1620, 48, 'Blue', ` font-weight="bold" fill="${BLUE_STAR}"`) +
-      ruleLines(165, 1695, ['You get them when stars are given.', 'No limit, and they don’t count to the 6.']),
+      ruleLines(165, 1695, ['Only come from Give.', 'No limit. They don’t count to the 6.']),
     trade: () => {
       const cell = (x, y, blue) => ruleStars(1, x, y, blue ? BLUE_STAR : '#000') + text(x + 70, y, 44, blue ? 'blue' : 'black');
       const rule = y => `<path d="M165 ${y}H1435" stroke="#ccc" stroke-width="3"/>`;
-      return ruleHead(1100, 'What the other tank gets') +
+      return ruleHead(1100, 'What a given star becomes') +
         text(600, 1210, 40, 'Opponent', ' font-weight="bold"') + text(1040, 1210, 40, 'Your own tank', ' font-weight="bold"') +
         rule(1245) +
         text(165, 1330, 44, 'You give') + ruleStars(1, 360, 1330) + cell(600, 1330, true) + cell(1040, 1330, false) +
         rule(1375) +
         text(165, 1460, 44, 'You give') + ruleStars(1, 360, 1460, BLUE_STAR) + cell(600, 1460, true) + cell(1040, 1460, true) +
         rule(1505) +
-        ruleLines(165, 1610, ['The other tank must be in your range.', 'You only give blue once your black stars', 'have run out.', 'Your own tank can’t take a 7th black star.']);
+        ruleLines(165, 1610, ['The tank must be in your range.', 'Black is given first, then blue.', 'Your own tank can’t hold a 7th black star.']);
     },
     win: () =>
       ruleHead(1100, 'Be the last player with a tank') +
-      ruleLines(165, 1190, ['You have 2 tanks, each with', '3 HP and a range of 2.']) +
-      ruleLines(165, 1365, ['A tank at 0 HP is gone. You are out', 'when both of yours are.']) +
-      ruleLines(165, 1540, ['If one blast takes every tank left,', 'it is a draw.']) +
+      ruleLines(165, 1190, ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
+      ruleLines(165, 1365, ['A tank at 0 HP is out.', 'Lose both and you are out.']) +
+      ruleLines(165, 1540, ['If one blast destroys every tank left,', 'the game is a draw.']) +
       text(165, 1910, 34, 'Based on the game by Luke Muscat and Joe Gatling.', ' fill="#666"')
   };
 
