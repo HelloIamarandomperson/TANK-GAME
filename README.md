@@ -41,6 +41,9 @@ Extra things:
   follows if it arrived as a blue star), `R +1` range raised by 1, `D e5` detonated (and which tanks it hit),
   `X e5` destroyed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
   when it takes the tank into another player's range or into the grey area.
+- **Turn alerts** (left of the table) asks the browser for permission and then shows a notification when it
+  becomes your turn while the game's tab is in the background. It only works while the tab is open: alerts
+  with the page closed would need a push server. Phones may pause a background tab, which stops alerts too.
 - Games can run for days or weeks, see "Playing over days or weeks" below.
 
 ## Rules as implemented
@@ -124,6 +127,7 @@ and no Detonate.
 | `lobby.js` | The saved lobby: seats, tanks and host before a game starts (no DOM) |
 | `lobby.test.js` | Lobby tests: `node lobby.test.js` |
 | `viewer.js` | The replay screen (`index.html?replay`) |
+| `sw.js` | A service worker that only lets phones show turn alerts (it caches nothing) |
 | `ably.min.js` | Ably browser SDK (`@ably/pubsub-device`), vendored |
 | `config.js` | Your Ably key (git-ignored, see `config.example.js`) |
 
