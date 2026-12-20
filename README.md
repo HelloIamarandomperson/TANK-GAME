@@ -12,7 +12,8 @@ browser as static files; players only exchange small game-state messages through
 3. Enter a name. Send the page's link (it contains `?room=XXXXX`) to the other players.
 4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 4 players).
    The lobby is saved, so it can fill up over a day: closing the page keeps your seat, tank and host role, and
-   typing the same name when you come back takes them again. While the host is away, anyone seated who is
+   typing the same name when you come back takes them again (if more than one away seat has that name, you
+   pick which is yours, or ask for a new seat). While the host is away, anyone seated who is
    online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 4 seats
    play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
    days or weeks", or the saved lobby only lasts a couple of minutes once everyone has gone.)

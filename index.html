@@ -12,9 +12,9 @@
     #lobby { display: flex; }
     .overlay { position: fixed; inset: 0; display: flex; background: rgba(255, 255, 255, .8); }
     [hidden] { display: none !important; }
-    #claimList button { display: flex; align-items: center; gap: 12px; width: 100%; margin: 6px 0; text-align: left; }
-    #claimList .tag { padding: 2px 8px; }
-    #claimList em { color: #666; font-size: 15px; margin-left: auto; }
+    #claimList button, #seatPickList button { display: flex; align-items: center; gap: 12px; width: 100%; margin: 6px 0; text-align: left; }
+    #claimList .tag, #seatPickList .tag { padding: 2px 8px; }
+    #claimList em, #seatPickList em { color: #666; font-size: 15px; margin-left: auto; }
     .box { width: min(560px, 92vw); box-sizing: border-box; border: 1px solid #000; background: #fff; padding: 28px 32px; }
     .box h1, .box h2 { margin: 0 0 8px; }
     .box p { margin: 10px 0; }
@@ -130,6 +130,15 @@
       <p>This game is already in progress. Pick your tank to carry on, or just watch.</p>
       <div id="claimList"></div>
       <p><button id="watchBtn">Just watch</button></p>
+    </div>
+  </div>
+
+  <div id="seatPick" class="overlay" hidden>
+    <div class="box">
+      <h2>Which seat is yours?</h2>
+      <p>More than one seat in this lobby has that name. Pick yours to get its place and tank back.</p>
+      <div id="seatPickList"></div>
+      <p><button id="seatNewBtn">None of these, give me a new seat</button></p>
     </div>
   </div>
 

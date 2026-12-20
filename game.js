@@ -401,6 +401,28 @@
     maybeClaim();
   }
 
+  // Several away seats have the name you typed: ask which is yours, or start a new one. Resolves to its id, or null.
+  function chooseSeat(free) {
+    return new Promise(resolve => {
+      const box = $('seatPick'), list = $('seatPickList');
+      list.innerHTML = '';
+      const done = id => { box.hidden = true; resolve(id); };
+      for (const s of free) {
+        const b = document.createElement('button');
+        const chip = s.color ? UI.tankChip(s.color, 36) : '<svg width="36" height="32"></svg>';
+        b.innerHTML = `<span>${chip}</span><span class="tag"></span><em></em>`;
+        b.querySelector('.tag').style.background = s.color ? UI.TANK[s.color].tag : '#eee';
+        b.querySelector('.tag').textContent = s.name;
+        b.querySelector('em').textContent = [s.color ? colorName(s.color) + ' tank' : 'no tank yet',
+          s.place === 0 ? 'host' : s.place < Lobby.SEATS ? `seat ${s.place + 1}` : 'watching'].join(', ');
+        b.onclick = () => done(s.id);
+        list.appendChild(b);
+      }
+      $('seatNewBtn').onclick = () => done(null);
+      box.hidden = false;
+    });
+  }
+
   // ---- coming back later: take your seat in a game that is already running ----
   function claimSeat(pid) {
     myId = pid;
@@ -504,8 +526,9 @@
         // Your seat in the lobby: the one this tab had, else a free one with your name, else a new one.
         const mine = seats.get(myId);
         if (!mine || mine.gone) {
-          const back = Lobby.seatFor(seats, name, new Set(onlineOf(await liveCh.presence.get()).keys()));
-          if (back) { myId = back; sessionStorage.setItem('tank_id', back); }
+          const free = Lobby.freeSeats(seats, name, new Set(onlineOf(await liveCh.presence.get()).keys()));
+          const back = free.length === 1 ? free[0].id : free.length > 1 ? await chooseSeat(free) : null;
+          if (back && seats.get(back) && !seats.get(back).gone) { myId = back; sessionStorage.setItem('tank_id', back); }
         }
         const seat = seats.get(myId);
         if (!seat || seat.gone) seats.set(myId, Lobby.sit(myId, name, now()));

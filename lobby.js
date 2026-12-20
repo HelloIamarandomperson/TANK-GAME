@@ -60,11 +60,16 @@
   }
   const ready = a => { const seats = players(a); return seats.length >= 2 && seats.every(s => s.color); };
 
-  // Someone coming back without their old id (a new tab, another day) takes the seat with their name,
-  // if exactly one such seat is free (nobody online holds it).
-  function seatFor(a, name, online) {
+  // Someone coming back without their old id (a new tab, another day) can take a seat with their name that
+  // nobody online holds. Each comes with its place in the join order (0 = host), so they can be told apart.
+  function freeSeats(a, name, online) {
     const n = String(name || '').trim().toLowerCase();
-    const same = view(a).filter(s => s.name.toLowerCase() === n && !online.has(s.id));
+    return view(a).map((s, place) => Object.assign(s, { place }))
+      .filter(s => s.name.toLowerCase() === n && !online.has(s.id));
+  }
+  // Exactly one such seat is taken back without asking; with several the player chooses (see game.js).
+  function seatFor(a, name, online) {
+    const same = freeSeats(a, name, online);
     return same.length === 1 ? same[0].id : null;
   }
 
@@ -74,5 +79,5 @@
   const pick = (seat, color, now) => Object.assign({}, seat, { color, colorAt: now, ts: now });
   const leave = (id, now) => ({ id, gone: true, ts: now });
 
-  return { SEATS, merge, ahead, record, view, players, host, canStart, ready, seatFor, sit, rename, pick, leave };
+  return { SEATS, merge, ahead, record, view, players, host, canStart, ready, freeSeats, seatFor, sit, rename, pick, leave };
 });

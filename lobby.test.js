@@ -93,6 +93,17 @@ test('coming back takes the free seat with your name', () => {
   assert.equal(L.seatFor(a, 'Bo', none), null, 'two seats with that name: ask instead');
 });
 
+test('with several free seats of that name, each is offered with its place', () => {
+  const a = lobby(L.sit('a', 'Bo', 1), L.sit('b', 'Ann', 2), L.sit('c', 'bo', 3));
+  a.set('c', L.pick(a.get('c'), 'green', 4));
+  const free = L.freeSeats(a, 'Bo', none);
+  assert.deepEqual(free.map(s => [s.id, s.place, s.color]), [['a', 0, null], ['c', 2, 'green']]);
+  assert.deepEqual(L.freeSeats(a, 'Bo', new Set(['a'])).map(s => s.id), ['c'], 'one is online, so only the other is free');
+  assert.equal(L.seatFor(a, 'Bo', new Set(['a'])), 'c');
+  a.set('c', L.leave('c', 9));
+  assert.deepEqual(L.freeSeats(a, 'Bo', none).map(s => s.id), ['a'], 'a seat that left is not offered');
+});
+
 test('bad records are ignored', () => {
   const a = lobby(L.sit('a', 'Ann', 1));
   assert.equal(L.merge(a, null), false);
