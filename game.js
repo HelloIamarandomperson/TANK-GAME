@@ -86,7 +86,8 @@
       canAct: canAct() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
       draft: pending.length, redo: redone.length,
       draftLog: view ? view.history.length - (st.history || []).length : 0,
-      spectator: !LOCAL && !iAmPlayer()
+      spectator: !LOCAL && !iAmPlayer(),
+      alerts: canNotify() ? alertsOn : null
     };
   }
 
@@ -94,6 +95,50 @@
     if (!st) return;
     UI.render(review === null ? shown() : Rules.rewind(shown(), review), ctx());
     document.title = canAct() ? 'Your turn - Tank Tactics' : 'Tank Tactics';
+    turnAlert();
+  }
+
+  // ---- turn alerts ----
+  // Opt in with the Turn alerts button. When it becomes your turn while this page is open in the background,
+  // the browser shows a notification. Nothing reaches you once the page is closed: that needs a push server.
+  function canNotify() { return !LOCAL && typeof Notification !== 'undefined'; }
+  let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
+  let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
+  // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=11') : Promise.reject(new Error('none')));
+  if (alertsOn) worker().catch(() => {});
+
+  function turnAlert() {
+    const mine = canAct();
+    if (mine && wasMyTurn === false && alertsOn && document.hidden) {
+      const c = cur(), title = 'Your turn - Tank Tactics';
+      const opts = { body: `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
+      const plain = () => { try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* not allowed here */ } };
+      worker().then(() => navigator.serviceWorker.ready).then(reg => reg.showNotification(title, opts)).catch(plain);
+    }
+    wasMyTurn = mine;
+  }
+
+  async function toggleAlerts() {
+    if (!canNotify()) return;
+    if (alertsOn) {
+      alertsOn = false;
+      localStorage.setItem('tank_alerts', 'off');
+      message = 'Turn alerts are off.';
+      render();
+      return;
+    }
+    let allowed = Notification.permission;
+    if (allowed === 'default') { try { allowed = await Notification.requestPermission(); } catch (e) { /* old browsers */ } }
+    if (allowed === 'granted') {
+      alertsOn = true;
+      localStorage.setItem('tank_alerts', 'on');
+      worker().catch(() => {});
+      message = 'Turn alerts are on. You get one when it is your turn and this page is in the background.';
+    } else {
+      message = 'This browser is blocking notifications for this site. Allow them in its site settings, then try again.';
+    }
+    render();
   }
 
   // ---- applying snapshots ----
@@ -182,7 +227,16 @@
   }
 
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
+  // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
+    if (!canAct() || review !== null) return;
+    if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
+    lockIn();
+  }
+  $('blastYes').onclick = () => { $('blast').hidden = true; lockIn(); };
+  $('blastNo').onclick = () => { $('blast').hidden = true; };
+
+  function lockIn() {
     if (!canAct() || review !== null) return;
     const r = Rules.applyTurn(st, pending);
     if (!r.ok) { message = r.error; render(); return; }
@@ -226,6 +280,7 @@
     if (id === 'copy') { copyInvite(); return; }
     if (id === 'replay') { copyReplay(); return; }
     if (id === 'past') { window.open('?replay', '_blank'); return; }   // a new tab, so this game carries on
+    if (id === 'alerts') { toggleAlerts(); return; }
     if (id === 'now') { review = null; render(); return; }
     if (!canAct() || review !== null) return;
     if (id === 'undo') { undo(); return; }

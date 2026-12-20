@@ -660,7 +660,7 @@ const UI = (function () {
       { id: 'shoot', label: 'Shoot', note: 'an opponent in range, -1 HP', cost: '1 AP', on: canShoot },
       { id: 'trade', label: 'Give', note: two ? '1 star to a tank in range' : '+1 AP to a tank in range', cost: '1 AP', on: canTrade },
       { id: 'range', label: 'Increase range', note: '+1 space', cost: '1 AP', on: act && ap > 0 }
-    ].concat(two ? [{ id: 'detonate', label: 'Detonate', note: 'blow this tank up, -1 HP to tanks beside it', cost: 'free', on: act }] : [])
+    ].concat(two ? [{ id: 'detonate', label: 'Detonate', note: 'blow this tank up, -1 HP to tanks beside it', cost: '', on: act }] : [])
       .map(b => Object.assign(b, { cost: two && b.cost === '1 AP' ? '1 star' : b.cost, sel: ctx.mode === b.id }));
   }
 
@@ -747,7 +747,8 @@ const UI = (function () {
     }
     const buttons = [
       !ctx.isLocal && ['copy', 'Copy invite link', true],
-      ['past', 'Past games', true]
+      ['past', 'Past games', true],
+      ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true]
     ].filter(Boolean);
     buttons.forEach(([id, label, on], i) => {
       const y = 360 + i * 80;
