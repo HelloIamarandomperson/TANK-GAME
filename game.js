@@ -182,7 +182,16 @@
   }
 
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
+  // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
+    if (!canAct() || review !== null) return;
+    if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
+    lockIn();
+  }
+  $('blastYes').onclick = () => { $('blast').hidden = true; lockIn(); };
+  $('blastNo').onclick = () => { $('blast').hidden = true; };
+
+  function lockIn() {
     if (!canAct() || review !== null) return;
     const r = Rules.applyTurn(st, pending);
     if (!r.ok) { message = r.error; render(); return; }

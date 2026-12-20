@@ -75,6 +75,7 @@ Each costs 1 star unless marked free.
 - **Increase range**: +1 range for this tank.
 - **Detonate** (free): this tank is destroyed, and every tank directly up, down, left or right of it loses
   1 HP, yours included. All tanks destroyed by the blast die at once.
+  Committing a turn with a Detonate in it asks you to confirm first.
 
 ### Stars
 

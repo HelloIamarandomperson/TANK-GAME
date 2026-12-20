@@ -660,7 +660,7 @@ const UI = (function () {
       { id: 'shoot', label: 'Shoot', note: 'an opponent in range, -1 HP', cost: '1 AP', on: canShoot },
       { id: 'trade', label: 'Give', note: two ? '1 star to a tank in range' : '+1 AP to a tank in range', cost: '1 AP', on: canTrade },
       { id: 'range', label: 'Increase range', note: '+1 space', cost: '1 AP', on: act && ap > 0 }
-    ].concat(two ? [{ id: 'detonate', label: 'Detonate', note: 'blow this tank up, -1 HP to tanks beside it', cost: 'free', on: act }] : [])
+    ].concat(two ? [{ id: 'detonate', label: 'Detonate', note: 'blow this tank up, -1 HP to tanks beside it', cost: '', on: act }] : [])
       .map(b => Object.assign(b, { cost: two && b.cost === '1 AP' ? '1 star' : b.cost, sel: ctx.mode === b.id }));
   }
 
