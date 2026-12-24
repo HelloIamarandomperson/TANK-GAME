@@ -172,9 +172,10 @@ competitive game.
 
 The repo has no key in it (`config.js` is git-ignored), so the hosted site asks for one.
 
-1. Push to GitHub, then **Settings, Pages**: source "Deploy from a branch", branch `main`, folder `/ (root)`.
-   Free GitHub accounts need a public repository for Pages. The site is at
-   `https://<your-user>.github.io/<repo>/`.
+1. In **Settings, Pages**, set the source to **GitHub Actions**. Free GitHub accounts need a public repository
+   for Pages. Each change to `main` then runs the tests and, if they pass, publishes the site at
+   `https://<your-user>.github.io/<repo>/` (see `.github/workflows/main.yml`). To publish by hand, open the
+   **Actions** tab, pick **Test and publish the game** and press **Run workflow**.
 2. The first time anyone opens the site, the lobby asks for the Ably key. They paste it once and the browser
    remembers it (a wrong key is dropped and they are asked again).
 3. Optionally, to save people pasting it, you can build a link yourself by adding `#key=YOUR_KEY` to the end

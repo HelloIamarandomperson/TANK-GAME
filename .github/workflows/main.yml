@@ -1,1 +1,56 @@
+# Tests the game, then publishes it to GitHub Pages.
+#
+# - A pull request into main only runs the tests.
+# - A change to main runs the tests and, if they pass, publishes the site.
+# - To publish by hand: Actions tab, "Test and publish the game", Run workflow.
+#
+# Needs Settings, Pages, Source set to "GitHub Actions".
+name: Test and publish the game
 
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: node rules.test.js
+      - run: node replay.test.js
+      - run: node lobby.test.js
+
+  publish:
+    name: Publish to GitHub Pages
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One publish at a time, and never stop one halfway.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v6
+      # Uploads the whole repo as it is, except files and folders whose names start with a dot.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v5
