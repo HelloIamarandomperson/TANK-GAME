@@ -27,6 +27,7 @@ jobs:
       - run: node rules.test.js
       - run: node replay.test.js
       - run: node lobby.test.js
+      - run: node discord.test.js
 
   publish:
     name: Publish to GitHub Pages

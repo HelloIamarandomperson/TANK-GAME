@@ -44,6 +44,12 @@ Extra things:
 - **Turn alerts** (left of the table) asks the browser for permission and then shows a notification when it
   becomes your turn while the game's tab is in the background. It only works while the tab is open: alerts
   with the page closed would need a push server. Phones may pause a background tab, which stops alerts too.
+- **Discord pings**: in Discord, open a channel's settings, **Integrations**, **Webhooks**, make one and copy its
+  link. Paste it into the lobby before pressing Start, or later with **Discord pings** (left of the table). The
+  browser that commits a turn then posts whose turn is next, by name (no @mention), and the result at the end.
+  The link is saved in the game, so the people in the room can get at it; delete the webhook if it leaks. It is
+  never part of a replay code. Your browser remembers the last link you entered and fills it in for the games
+  you start; empty the lobby box for a game without pings.
 - Games can run for days or weeks, see "Playing over days or weeks" below.
 
 ## Rules as implemented
@@ -127,6 +133,8 @@ and no Detonate.
 | `lobby.js` | The saved lobby: seats, tanks and host before a game starts (no DOM) |
 | `lobby.test.js` | Lobby tests: `node lobby.test.js` |
 | `viewer.js` | The replay screen (`index.html?replay`) |
+| `discord.js` | Posts turn pings to a Discord channel webhook (no DOM) |
+| `discord.test.js` | Discord ping tests: `node discord.test.js` |
 | `sw.js` | A service worker that only lets phones show turn alerts (it caches nothing) |
 | `ably.min.js` | Ably browser SDK (`@ably/pubsub-device`), vendored |
 | `config.js` | Your Ably key (git-ignored, see `config.example.js`) |

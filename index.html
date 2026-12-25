@@ -21,6 +21,7 @@
     .box input { font: inherit; font-size: 18px; padding: 8px 10px; border: 1px solid #000; background: #fff; box-sizing: border-box; }
     .row { display: flex; gap: 8px; }
     .row input { flex: 1; min-width: 0; }
+    #hookInput, #hookEdit { width: 100%; }
     button { font: inherit; font-size: 18px; padding: 8px 16px; border: 1px solid #000; background: #fff; cursor: pointer; }
     button:hover:not(:disabled) { background: #ffff00; }
     button:disabled { color: #999; border-color: #999; cursor: default; }
@@ -112,6 +113,7 @@
         <p id="pickLabel">Choose your tank:</p>
         <div id="pickList" class="picks"></div>
         <ul id="roster"></ul>
+        <p><label>Discord webhook (optional)<br><input id="hookInput" type="url" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><br><span id="hookHint" class="hint"></span></p>
         <p><button id="startBtn" disabled>Start game</button> <button id="leaveBtn" hidden>Leave lobby</button> <button id="sitBtn" hidden>Take a seat</button></p>
         <p id="lobbyHint" class="hint"></p>
         <p id="lobbyWarn"></p>
@@ -152,6 +154,16 @@
     </div>
   </div>
 
+  <div id="hook" class="overlay" hidden>
+    <div class="box">
+      <h2>Discord pings</h2>
+      <p>Paste a channel's webhook link and every committed turn is announced there. The people in this room can get at the link.</p>
+      <p><input id="hookEdit" type="url" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></p>
+      <p id="hookError" class="hint"></p>
+      <p><button id="hookSave">Save</button> <button id="hookOff">Turn off</button> <button id="hookCancel">Cancel</button></p>
+    </div>
+  </div>
+
   <div id="over" class="overlay" hidden>
     <div class="box">
       <h2 id="overTitle"></h2>
@@ -185,12 +197,13 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=11"></script>
-  <script src="rules.js?v=11"></script>
-  <script src="replay.js?v=11"></script>
-  <script src="lobby.js?v=11"></script>
-  <script src="ui.js?v=11"></script>
-  <script src="game.js?v=11"></script>
-  <script src="viewer.js?v=11"></script>
+  <script src="art.js?v=12"></script>
+  <script src="rules.js?v=12"></script>
+  <script src="replay.js?v=12"></script>
+  <script src="lobby.js?v=12"></script>
+  <script src="discord.js?v=12"></script>
+  <script src="ui.js?v=12"></script>
+  <script src="game.js?v=12"></script>
+  <script src="viewer.js?v=12"></script>
 </body>
 </html>

@@ -748,7 +748,8 @@ const UI = (function () {
     const buttons = [
       !ctx.isLocal && ['copy', 'Copy invite link', true],
       ['past', 'Past games', true],
-      ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true]
+      ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true],
+      ctx.discord !== null && ctx.discord !== undefined && ['discord', ctx.discord ? 'Discord pings: on' : 'Discord pings: off', true]
     ].filter(Boolean);
     buttons.forEach(([id, label, on], i) => {
       const y = 360 + i * 80;

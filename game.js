@@ -87,7 +87,8 @@
       draft: pending.length, redo: redone.length,
       draftLog: view ? view.history.length - (st.history || []).length : 0,
       spectator: !LOCAL && !iAmPlayer(),
-      alerts: canNotify() ? alertsOn : null
+      alerts: canNotify() ? alertsOn : null,
+      discord: !LOCAL && iAmPlayer() ? !!hookNow() : null
     };
   }
 
@@ -105,7 +106,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=11') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=12') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -192,8 +193,58 @@
     const roster = LOCAL ? players : Rules.shuffle(players);
     const startedAt = Math.max(Date.now(), st ? st.startedAt + 1 : 0);   // always newer than the old game
     overDismissed = false;
-    adopt(Rules.createGame(roster, startedAt), true);
+    const s = Rules.createGame(roster, startedAt);
+    applyHook(s, st, true);
+    adopt(s, true);
+    ping(s);
   }
+
+  // ---- Discord pings ----
+  // The channel's webhook link is kept in the game state (s.hook), so whoever commits posts the ping (see
+  // discord.js). A link typed here waits in this browser until this player next starts a game or commits.
+  // The last link typed is also remembered as this browser's default for the games it starts. It is kept out
+  // of the code on purpose: the repo is public, and anyone holding the link can post to the channel.
+  const HOOK_DEFAULT = 'tank_hook_default';
+  const defaultHook = () => localStorage.getItem(HOOK_DEFAULT) || '';
+  const HOOK_STORE = 'tank_hook_' + room;
+  const waitingHook = () => localStorage.getItem(HOOK_STORE);        // null = no change waiting, '' = turn off
+  const hookNow = () => { const w = waitingHook(); return w !== null ? w : (st && st.hook) || ''; };
+
+  function applyHook(s, before, starting) {
+    if (LOCAL) return;
+    const w = waitingHook(), url = w !== null ? w : (before && before.hook) || (starting ? defaultHook() : '');
+    if (url) s.hook = url;
+    else delete s.hook;
+    localStorage.removeItem(HOOK_STORE);
+  }
+
+  function ping(s) {
+    if (LOCAL || !Discord.valid(s.hook)) return;
+    const link = /^https?:$/.test(location.protocol) ? `${location.origin}${location.pathname}?room=${room}` : '';
+    Discord.send(s.hook, Discord.text(s, room, link)).then(ok => {
+      if (!ok) { message = 'The Discord ping did not go through. Check the webhook link.'; render(); }
+    });
+  }
+
+  function openHook() {
+    $('hookEdit').value = hookNow();
+    $('hookError').textContent = '';
+    $('hook').hidden = false;
+  }
+  function setHook(url) {
+    localStorage.setItem(HOOK_STORE, url);
+    if (url) localStorage.setItem(HOOK_DEFAULT, url);
+    $('hook').hidden = true;
+    message = url ? 'Discord pings saved. They start with your next Commit.' : 'Discord pings turn off with your next Commit.';
+    render();
+  }
+  $('hookSave').onclick = () => {
+    const url = $('hookEdit').value.trim();
+    if (Discord.valid(url)) setHook(url);
+    else $('hookError').textContent = 'That is not a Discord webhook link.';
+  };
+  $('hookOff').onclick = () => setHook('');
+  $('hookCancel').onclick = () => { $('hook').hidden = true; };
 
   // ---- player input ----
   // Try an action as part of the draft. It is checked against the draft so far, but not published.
@@ -240,7 +291,9 @@
     if (!canAct() || review !== null) return;
     const r = Rules.applyTurn(st, pending);
     if (!r.ok) { message = r.error; render(); return; }
+    applyHook(r.state, st);
     adopt(r.state, true);
+    ping(r.state);
   }
 
   // Look back at a log line (again to return). It only changes what this screen shows.
@@ -281,6 +334,7 @@
     if (id === 'replay') { copyReplay(); return; }
     if (id === 'past') { window.open('?replay', '_blank'); return; }   // a new tab, so this game carries on
     if (id === 'alerts') { toggleAlerts(); return; }
+    if (id === 'discord') { openHook(); return; }
     if (id === 'now') { review = null; render(); return; }
     if (!canAct() || review !== null) return;
     if (id === 'undo') { undo(); return; }
@@ -326,6 +380,15 @@
   $('keyStep').hidden = !!ablyKey();
   $('joinBtn').onclick = join;
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+  $('hookInput').value = waitingHook() ?? defaultHook();
+  $('hookHint').textContent = $('hookInput').value ? 'Turns will be posted to that channel.' : '';
+  $('hookInput').oninput = () => {
+    const url = $('hookInput').value.trim(), ok = Discord.valid(url);
+    if (ok) { localStorage.setItem(HOOK_STORE, url); localStorage.setItem(HOOK_DEFAULT, url); }
+    else if (!url) localStorage.setItem(HOOK_STORE, '');     // emptied: no pings for the next game
+    else localStorage.removeItem(HOOK_STORE);
+    $('hookHint').textContent = !url ? '' : ok ? 'Turns will be posted to that channel.' : 'That is not a Discord webhook link.';
+  };
   $('startBtn').onclick = () => { if (lobbyReady() && Lobby.canStart(seats, myId, present)) startGame(roster()); };
   $('leaveBtn').onclick = () => changeSeat(Lobby.leave(myId, now()));
   $('sitBtn').onclick = () => changeSeat(Lobby.sit(myId, myName, now()));
