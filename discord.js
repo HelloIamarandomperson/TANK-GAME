@@ -29,6 +29,7 @@
     if (!valid(url)) return Promise.resolve(false);
     return post(url, {
       method: 'POST',
+      keepalive: true,                         // still sent if the tab is closed or left right after Commit
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content, allowed_mentions: { parse: [] } })
     }).then(r => r.ok, () => false);
