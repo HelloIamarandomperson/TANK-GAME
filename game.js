@@ -45,7 +45,12 @@
   // stays its own player. A returning player in a new tab claims their seat again (see maybeClaim).
   let myId = sessionStorage.getItem('tank_id');
   if (!myId) { myId = rand(10); sessionStorage.setItem('tank_id', myId); }
-  const connId = rand(10);     // Ably connection id for this page load (seat ids live in presence data)
+  // Ably bills by monthly active users and counts every new clientId as one, so a browser keeps the same one
+  // across reloads, tabs and games. It says nothing about seats: those ids live in presence data.
+  const CLIENT_STORE = 'tank_client';
+  let clientId = localStorage.getItem(CLIENT_STORE);
+  if (!clientId) { clientId = rand(10); localStorage.setItem(CLIENT_STORE, clientId); }
+  let connection = null;       // this page load's Ably connection, to tell our own messages from another tab's
   let myName = localStorage.getItem('tank_name') || '';
 
   // ---- state ----
@@ -106,7 +111,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=13') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=14') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -606,7 +611,7 @@
   }
 
   function onSyncMsg(msg) {
-    if (msg.clientId === connId || outdated || !(st || (presenceReady && seats.size))) return;
+    if (msg.connectionId === connection.id || outdated || !(st || (presenceReady && seats.size))) return;
     clearTimeout(replyTimer);
     replyTimer = setTimeout(() => (st ? liveCh.publish('state', st) : liveCh.publish('lobby', Lobby.record(seats))), 40 + Math.random() * 300);
   }
@@ -627,7 +632,8 @@
     $('joinBtn').disabled = true;
     $('lobbyMsg').textContent = 'Connecting…';
     try {
-      const client = AblyPubSub.createClient({ key: ablyKey(), clientId: connId });
+      const client = AblyPubSub.createClient({ key: ablyKey(), clientId });
+      connection = client.connection;
       try { joinedAt = await client.time(); } catch (e) { joinedAt = Date.now(); }   // server clock, so everyone's order agrees
       clockSkew = joinedAt - Date.now();
       client.connection.on(change => {
