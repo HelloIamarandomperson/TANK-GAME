@@ -201,3 +201,13 @@ lobby warns about it).
 The key is readable by anyone who has it, so restrict it in the Ably dashboard to publish, subscribe and
 presence on the `tank:*` and `tank-live:*` channels, and rotate it if it leaks. Netlify or Cloudflare Pages
 work the same way.
+
+## Android app (beta)
+
+The app in `android/` is a join screen in front of the live website, so it always matches the web version.
+Type a room code, paste or share an invite link, or tap a recent room. Your name, key, webhook and past
+games are saved on the phone, separately from your browser. Turn alerts (phone notifications) do not work
+in the app yet; Discord pings do.
+
+Build it with `sh android/build.sh`, which writes `android/out/tank-tactics.apk`. Keep
+`android/signing.keystore` (not in git): updates must be signed with the same key.
