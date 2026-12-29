@@ -28,6 +28,7 @@ jobs:
       - run: node replay.test.js
       - run: node lobby.test.js
       - run: node discord.test.js
+      - run: node designs.test.js
 
   publish:
     name: Publish to GitHub Pages

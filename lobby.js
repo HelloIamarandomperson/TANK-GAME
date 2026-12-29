@@ -12,8 +12,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const SEATS = 4;
-  const FORMAT = 1;          // sent in presence, so a page can tell who is on an older page without the saved lobby
+  const SEATS = 8;
+  const FORMAT = 2;          // sent in presence, so a page can tell who is on an older page without the saved lobby
 
   // Merge record b into the map of seats a (id -> seat). Returns true if anything in a changed.
   function merge(a, b) {
@@ -74,11 +74,16 @@
     return same.length === 1 ? same[0].id : null;
   }
 
+  // The host's choice of board size is kept beside the seats, as an entry that is nobody's seat.
+  const MAP = '_map';
+  const map = (size, now) => ({ id: MAP, gone: true, size, ts: now });
+  const mapSize = a => (a.get(MAP) && a.get(MAP).size) || null;       // null = the recommended size
+
   // Changes. Each returns the new seat, to set into the map; now is the server time in ms.
   const sit = (id, name, now) => ({ id, name, color: null, colorAt: 0, joinedAt: now, ts: now });
   const rename = (seat, name, now) => Object.assign({}, seat, { name, ts: now });
   const pick = (seat, color, now) => Object.assign({}, seat, { color, colorAt: now, ts: now });
   const leave = (id, now) => ({ id, gone: true, ts: now });
 
-  return { SEATS, FORMAT, merge, ahead, record, view, players, host, canStart, ready, freeSeats, seatFor, sit, rename, pick, leave };
+  return { SEATS, FORMAT, merge, ahead, record, view, players, host, map, mapSize, canStart, ready, freeSeats, seatFor, sit, rename, pick, leave };
 });

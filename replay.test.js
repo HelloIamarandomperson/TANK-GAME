@@ -16,13 +16,17 @@ function randomGame(seed, players, version = R.VERSION) {
   let n = seed;
   const rnd = () => (n = (n * 48271) % 2147483647) / 2147483647;
   const pick = a => a[Math.floor(rnd() * a.length)];
-  const roster = ['Ann', 'Bo', 'Cy', 'Di'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x }));
+  const roster = ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x }));
   let s = R.createGame(roster, 1700000000000 + seed, version);
+  while (s.phase === 'placing') {
+    const by = R.placerOf(s), one = pick(R.placeTargets(s, by)), two = pick(R.placeTargets(s, by, [one]));
+    s = R.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
+  }
   for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
     const acts = [];
     let d = s;
     while (d.phase === 'playing' && d.players[d.turn].alive && rnd() < 0.8) {
-      const me = d.players[d.turn], stars = R.starsOf(me), targets = R.inRange(d, me.id);
+      const me = d.players[d.turn], stars = R.starsOf(me), targets = R.giveTargets(d, me.id);
       const open = R.shootTargets(d, me.id).filter(t => !d.shot.includes(t.id)), tradable = targets.filter(t => !R.tradeProblem(d, me, t));
       const moves = R.moveTargets(d, me.id), toMiddle = c => Math.abs(c.x - 6) + Math.abs(c.y - 6);
       const roll = rnd();
@@ -59,7 +63,7 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   const lengths = [];
   await test('a copied game comes back the same at every step', async () => {
     for (let seed = 1; seed <= 100; seed++) {
-      const game = randomGame(seed, 2 + seed % 3, 1 + seed % 2);
+      const version = 1 + seed % 3, game = randomGame(seed, 2 + seed % (version > 2 ? 7 : 3), version);
       if (!game.history.length) continue;
       const text = await Replay.pack(game);
       lengths.push(text.length);
@@ -165,3 +169,23 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   console.log(`\ncode length in characters: median ${lengths[lengths.length >> 1]}, longest ${lengths[lengths.length - 1]}`);
   console.log(`${passed} passed`);
 })();
+
+// ---- version 3: chosen board size, placed tanks, custom designs ----
+(async () => {
+  const V = require('./rules.js'), P = require('./replay.js'), Ds = require('./designs.js'), same = require('node:assert/strict');
+  const design = Ds.encode(Ds.solid('#1c4587'));
+  let s = V.createGame([{ id: 'a', name: 'Ann', color: design }, { id: 'b', name: 'Bob', color: 'teal' }], 5, 3, { size: 9, placeOrder: ['b', 'a'] });
+  const step = () => {
+    const by = V.placerOf(s), one = V.placeTargets(s, by)[0], two = V.placeTargets(s, by, [one])[0];
+    s = V.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
+  };
+  step();
+  let back = await P.unpack(await P.pack(s));
+  same.deepEqual([back.phase, back.size, back.placing], ['placing', 9, 1]);
+  step();
+  s = V.applyTurn(s, [{ by: s.players[s.turn].id, type: 'range' }]).state;
+  back = await P.unpack(await P.pack(s));
+  same.deepEqual(back.players.map(p => [p.x, p.y, p.range, p.color]), s.players.map(p => [p.x, p.y, p.range, p.color]));
+  same.deepEqual(V.rewind(back, 0).players.filter(p => p.x !== null).length, 2);
+  console.log('ok   version 3 replay: placing, board size and custom designs');
+})().catch(e => { console.error(e); process.exit(1); });

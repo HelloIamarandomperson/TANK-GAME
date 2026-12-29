@@ -1,6 +1,6 @@
-# Tank Tactics (v2)
+# Tank Tactics (v2.5)
 
-A 2 to 4 player online strategy game based on
+A 2 to 8 player online strategy game based on
 [Tank Tactics on Ludii](https://ludii.games/details.php?keyword=Tank%20Tactics). It runs in the
 browser as static files; players only exchange small game-state messages through
 [Ably](https://ably.com) (free tier).
@@ -10,16 +10,17 @@ browser as static files; players only exchange small game-state messages through
 1. Copy `config.example.js` to `config.js` and paste in your Ably API key.
 2. Open `index.html` (double-click, or serve the folder with any static server).
 3. Enter a name. Send the page's link (it contains `?room=XXXXX`) to the other players.
-4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 4 players).
+4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 8 players).
    The lobby is saved, so it can fill up over a day: closing the page keeps your seat, tank and host role, and
    typing the same name when you come back takes them again (if more than one away seat has that name, you
    pick which is yours, or ask for a new seat). While the host is away, anyone seated who is
-   online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 4 seats
+   online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 8 seats
    play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
    days or weeks", or the saved lobby only lasts a couple of minutes once everyone has gone.)
 
 Extra things:
-- `index.html?local` plays all four players hot-seat on one screen, with no network.
+- `index.html?local` plays four players hot-seat on one screen, with no network (`?local&players=8&size=15`
+  tries other set-ups).
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
 - **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
@@ -31,15 +32,16 @@ Extra things:
   and moves, never the Ably key.
   A replay records the game's version: after a rule change old replays still play by their old rules, and a
   replay or room from a newer version asks you to refresh the page. Version 1 games (one tank each) still open,
-  play on and replay as before; new games, including Play again, are version 2.
+  play on and replay as before; new games, including Play again, are version 2.5 (stored as
+  version 3).
 - **Past games** (also under `index.html?replay`) lists the newest 30 games this browser has played or watched,
   to replay or copy later. The list is kept in the browser only, so clearing site data removes it.
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
 - The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
-  named like chess (letters a to m across, numbers 1 to 13 from the bottom), and Bob #1 is Bob's first tank.
+  named like chess (letters across, numbers from the bottom), and Bob #1 is Bob's first tank.
   `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob #1` shoot, `G Bob #2` give 1 star (a blue ★
   follows if it arrived as a blue star), `R +1` range raised by 1, `D e5` detonated (and which tanks it hit),
-  `X e5` destroyed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
+  `X e5` destroyed, `P a1, b1` tanks placed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
   when it takes the tank into another player's range or into the grey area.
 - **Turn alerts** (left of the table) asks the browser for permission and then shows a notification when it
   becomes your turn while the game's tab is in the background. It only works while the tab is open: alerts
@@ -54,19 +56,28 @@ Extra things:
 
 ## Rules as implemented
 
-Version 2: a 13 x 13 board, 2 to 4 players. **Be the last player with a tank.**
+Version 2.5: 2 to 8 players. **Be the last player with a tank.**
+
+### The board
+
+- The edges wrap round: going off one side brings you in on the other, for movement, range and detonations.
+- The host picks the size in the lobby, 7 x 7 to 20 x 20. Recommended: 7 x 7 for two players, one more for
+  each extra player (13 x 13 for eight).
+- The grey centre is 3 x 3 on an odd size and 2 x 2 on an even one. It is gone after round 8.
+- **View** (left of the table) switches between the normal board and one with your two tanks in the middle.
 
 ### Setup
 
 - Each player has **2 tanks**, #1 and #2. Each starts with 3 HP, a shooting range of 2 and its own stars.
-- Player order is random each game, including Play again.
-- Each player starts on the two squares beside one corner. Corners go clockwise from the top left, in player
-  order. #1 is the tank reached first going clockwise.
+- Players place their tanks first, one player at a time in a random order, both tanks at once. Not in the
+  grey centre, and more than 2 squares from every opponent's tank (counting round the edges). If a crowded
+  board leaves no such square, any empty square outside the grey centre will do.
+- The turn order is drawn at random too, and shown only once every tank is down.
 
 ### Turns
 
 - One tank at a time: everyone's #1 in player order, then everyone's #2, then repeat.
-- At the start of its turn a tank gets **1 star**, or **2** if it stands in the grey centre 3 x 3.
+- At the start of its turn a tank gets **1 star**, or **2** if it stands in the grey centre.
 - Your actions are a draft that only you see. **Undo** and **Redo** freely (Ctrl+Z / Ctrl+Y).
 - Press **Commit** to end the turn. A committed turn cannot be taken back.
 - Commit with no actions to pass. Unused stars carry over.
@@ -80,7 +91,7 @@ Each costs 1 star unless marked free.
   through a tank.
 - **Shoot**: an opponent's tank in range loses 1 HP. A tank can shoot each target once per turn; your other
   tank can shoot it too. You cannot shoot your own tanks.
-- **Give**: hand 1 star to any tank in range, your own included.
+- **Give**: hand 1 star to any opponent's tank, at any distance, or to your own other tank if it is in range.
 - **Increase range**: +1 range for this tank.
 - **Detonate** (free): this tank is destroyed, and every tank directly up, down, left or right of it loses
   1 HP, yours included. All tanks destroyed by the blast die at once.
@@ -113,9 +124,15 @@ The table at the top left has a row per player and a column per tank, showing it
 cell of the tank whose turn it is takes its player's colour. #2 tanks have their own shape (hexagon hull, big
 round turret). The table and the #2 shape follow `Tanks.svg`.
 
-### Version 1
+### Tank designs
 
-Older games keep version 1: one tank per player starting on the corner itself, no star limit, no blue stars
+Pick one of eight ready-made colours, or **Any colour**: a colour wheel, with the other players' colours marked
+on it inside circles you can't pick in, and a darker / lighter slider. The darker and lighter parts of the tank are worked out from your colour. The design is remembered by your browser.
+
+### Older versions
+
+Version 2 games keep their 13 x 13 board with solid edges, up to 4 players, tanks starting beside the
+corners and giving only in range. Version 1 games keep version 1: one tank per player starting on the corner itself, no star limit, no blue stars
 and no Detonate.
 
 ## Files
@@ -125,6 +142,8 @@ and no Detonate.
 | `index.html` | Page shell, lobby and styles |
 | `rules.js` | Rules engine (pure functions, no DOM or network) |
 | `rules.test.js` | Rules unit tests: `node rules.test.js` |
+| `designs.js` | Tank colours and custom designs (no DOM) |
+| `designs.test.js` | Design tests: `node designs.test.js` |
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
 | `art.js` | Tank, star and arrow path data copied from `Copy of Tank Map.svg` |
 | `game.js` | Lobby, Ably sync and input handling |

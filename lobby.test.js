@@ -18,11 +18,21 @@ test('seats keep their join order and the first one hosts, online or not', () =>
   assert.equal(L.host(a).id, 'a', 'still host with nobody online');
 });
 
-test('only the first four are players; the fifth moves up when one leaves', () => {
-  const a = lobby(...['a', 'b', 'c', 'd', 'e'].map((id, i) => L.sit(id, id, i + 1)));
-  assert.deepEqual(L.players(a).map(s => s.id), ['a', 'b', 'c', 'd']);
+test('only the first eight are players; the ninth moves up when one leaves', () => {
+  const a = lobby(...'abcdefghi'.split('').map((id, i) => L.sit(id, id, i + 1)));
+  assert.equal(L.players(a).map(s => s.id).join(''), 'abcdefgh');
   a.set('b', L.leave('b', 10));
-  assert.deepEqual(L.players(a).map(s => s.id), ['a', 'c', 'd', 'e']);
+  assert.equal(L.players(a).map(s => s.id).join(''), 'acdefghi');
+});
+
+test("the board size the host picks is kept with the seats, and is nobody's seat", () => {
+  const a = lobby(L.sit('a', 'Ann', 1));
+  assert.equal(L.mapSize(a), null);
+  L.merge(a, { seats: [L.map(15, 5)] });
+  assert.equal(L.mapSize(a), 15);
+  assert.equal(L.view(a).length, 1);
+  L.merge(a, { seats: [L.map(9, 4)] });                  // older: ignored
+  assert.equal(L.mapSize(a), 15);
 });
 
 test('the host leaving hands host to the next seat', () => {

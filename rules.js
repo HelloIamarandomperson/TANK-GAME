@@ -1,4 +1,4 @@
-// Tank Tactics rules engine (versions 1 and 2). Pure functions, no DOM and no network, so it can
+// Tank Tactics rules engine (versions 1 to 3; 3 is "v2.5" on screen). Pure functions, no DOM and no network, so it can
 // be unit tested with `node rules.test.js` and shared by every client.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,6 +13,7 @@
   const GREY_MIN = 5;          // grey zone = centre 3x3 (columns/rows 5..7)
   const GREY_MAX = 7;
   const COLORS = ['yellow', 'purple', 'blue', 'green'];
+  const MORE_COLORS = ['red', 'orange', 'pink', 'teal'];     // players 5 to 8 (version 3)
   // Spawn cells by turn order: the four corner squares, clockwise from the top-left.
   // (A tank's colour is the player's own choice and has no effect on where it starts.)
   const SPAWNS = [[0, 0], [12, 0], [12, 12], [0, 12]];
@@ -29,17 +30,22 @@
   //   1. add 1 to VERSION and give RULESETS a new entry, leaving the older entries exactly as they are;
   //   2. wherever behaviour differs, choose by the game's version (rulesOf), in apply, rewind, replay.js and ui.js;
   //   3. keep the old version 1 replay in replay.test.js passing, and add one for the new version.
-  const VERSION = 2;                          // what new games are started with
+  const VERSION = 3;                          // what new games are started with
   const RULESETS = {
     // turnAp / greyAp: stars gained at the start of a turn, normally and in the grey zone. tanks: per player.
     // maxBlack: the most black stars one tank can hold. detonate: whether tanks can blow themselves up.
     1: { turnAp: 1, greyAp: 2, tanks: 1 },
-    2: { turnAp: 1, greyAp: 2, tanks: 2, maxBlack: 6, detonate: true }
+    2: { turnAp: 1, greyAp: 2, tanks: 2, maxBlack: 6, detonate: true },
+    // torus: the board wraps round both ways, and its size is chosen per game. place: players put their own
+    // tanks down first. greyRounds: the grey zone is gone after this round. farGive: stars can be given to
+    // an opponent at any distance.
+    3: { turnAp: 1, greyAp: 2, tanks: 2, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true }
   };
+  const MIN_SIZE = 7, MAX_SIZE = 20;
   const NEWER = 'This needs a newer version of the game. Refresh the page.';
 
   const key = (x, y) => x + ',' + y;
-  const inBounds = (x, y) => x >= 0 && y >= 0 && x < BOARD && y < BOARD;
+  const inBounds = (x, y, n = BOARD) => x >= 0 && y >= 0 && x < n && y < n;
   const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);   // range is a diamond
   const inGrey = (x, y) => x >= GREY_MIN && x <= GREY_MAX && y >= GREY_MIN && y <= GREY_MAX;
   const clone = s => JSON.parse(JSON.stringify(s));
@@ -48,8 +54,31 @@
   const rulesOf = s => RULESETS[versionOf(s)];
   const ownerOf = p => p.owner || p.id;       // whose tank it is (in version 1 a player is one tank)
   const starsOf = p => p.ap + (p.blue || 0);  // everything a tank can spend
-  const turnAp = (s, p) => (inGrey(p.x, p.y) ? rulesOf(s).greyAp : rulesOf(s).turnAp);
   const fail = error => ({ ok: false, error });
+
+  // ---- the board ----
+  const sizeOf = s => s.size || BOARD;
+  // the shortest way from a to b along one side of a board that wraps: -n/2 to n/2
+  const across = (d, n) => ((d + Math.floor(n / 2)) % n + n) % n - Math.floor(n / 2);
+  // how far apart two squares are, going round the edges if that is shorter and the board wraps
+  function gap(s, a, b) {
+    if (!rulesOf(s).torus) return dist(a, b);
+    const n = sizeOf(s);
+    return Math.abs(across(b.x - a.x, n)) + Math.abs(across(b.y - a.y, n));
+  }
+  // The grey zone as { min, max } columns and rows, or null once it has gone. Always exactly centred:
+  // 3x3 on a board with an odd size, 2x2 on an even one.
+  function greyZone(s) {
+    if (s.round > (rulesOf(s).greyRounds || Infinity)) return null;
+    const n = sizeOf(s), w = n % 2 ? 3 : 2, min = (n - w) / 2;
+    return { min, max: min + w - 1 };
+  }
+  function isGrey(s, x, y) {
+    const z = greyZone(s);
+    return !!z && x >= z.min && x <= z.max && y >= z.min && y <= z.max;
+  }
+  const turnAp = (s, p) => (isGrey(s, p.x, p.y) ? rulesOf(s).greyAp : rulesOf(s).turnAp);
+  const defaultSize = players => Math.min(MAX_SIZE, Math.max(MIN_SIZE, players + 5));   // 2 players: 7
 
   // Turret angle in degrees for the tank art (0 = barrel pointing down the screen).
   // A gun starts aimed at the centre of the board, and only shooting turns it.
@@ -59,16 +88,18 @@
 
   // In version 1 a player is one tank. In version 2 `players` holds every tank, all first tanks then all second
   // tanks, so that going round the list is the turn order; `owner` says whose it is.
-  function createGame(roster, startedAt, version = VERSION) {
+  // From version 3 the roster is still in turn order, and options = { size, placeOrder }: the board size and the
+  // order (player ids) in which tanks are put down. The turn order is not shown until they all are.
+  function createGame(roster, startedAt, version = VERSION, options = {}) {
     if (!roster || roster.length < 2) throw new Error('Need at least 2 players');
-    const rules = RULESETS[version], seats = roster.slice(0, 4), players = [];
+    const rules = RULESETS[version], seats = roster.slice(0, rules.seats || 4), players = [];
     for (let t = 0; t < rules.tanks; t++) {
       seats.forEach((r, i) => {
-        const [x, y] = rules.tanks === 1 ? SPAWNS[i] : SPAWNS2[i][t];
+        const [x, y] = rules.place ? [null, null] : rules.tanks === 1 ? SPAWNS[i] : SPAWNS2[i][t];
         const tank = {
-          id: r.id, name: r.name, color: r.color || COLORS[i],
+          id: r.id, name: r.name, color: r.color || COLORS[i] || MORE_COLORS[i - 4],
           x, y, hp: MAX_HP, range: START_RANGE, ap: 0,
-          alive: true, diedAt: 0, facing: facingTo(6 - x, 6 - y)
+          alive: true, diedAt: 0, facing: rules.place ? 0 : facingTo(6 - x, 6 - y)
         };
         if (rules.tanks > 1) Object.assign(tank, { id: r.id + '/' + (t + 1), owner: r.id, num: t + 1, blue: 0 });
         players.push(tank);
@@ -78,8 +109,63 @@
       v: version, startedAt: startedAt || Date.now(), seq: 0, phase: 'playing',
       round: 1, turn: 0, players, shot: [], deaths: 0, winner: null, ev: [], history: []
     };
-    startTurn(s);
-    return s;
+    if (!rules.place) { startTurn(s); return s; }
+    const size = options.size || defaultSize(seats.length);
+    if (!(size >= MIN_SIZE && size <= MAX_SIZE && size === Math.floor(size))) throw new Error('The board must be 7 to 20 squares across');
+    const placeOrder = options.placeOrder || seats.map(r => r.id);
+    return Object.assign(s, { size, placeOrder: placeOrder.slice(), placing: 0, phase: 'placing' });
+  }
+
+  // ---- putting tanks down (version 3) ----
+  const placerOf = s => (s.phase === 'placing' ? s.placeOrder[s.placing] : null);
+
+  // The squares player `owner` may put their next tank on: empty, not grey, and beyond the starting range of
+  // every opponent. On a board too crowded for that, the range rule is dropped. taken = squares already
+  // picked this turn.
+  function placeTargets(s, owner, taken = []) {
+    const n = sizeOf(s), used = new Set(taken.map(c => key(c.x, c.y)));
+    const enemies = [];
+    for (const p of s.players) {
+      if (p.x === null) continue;
+      used.add(key(p.x, p.y));
+      if (ownerOf(p) !== owner) enemies.push(p);
+    }
+    const free = [], safe = [];
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (used.has(key(x, y)) || isGrey(s, x, y)) continue;
+        free.push({ x, y });
+        if (enemies.every(e => gap(s, e, { x, y }) > START_RANGE)) safe.push({ x, y });
+      }
+    }
+    return safe.length ? safe : free;
+  }
+
+  // One player's placement turn: both tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
+  function place(s, action) {
+    if (action.type !== 'place') return fail('Tanks are still being placed.');
+    if (action.by !== placerOf(s)) return fail('It is not your turn.');
+    const n = clone(s), mine = n.players.filter(p => ownerOf(p) === action.by), cells = action.cells || [];
+    if (cells.length !== mine.length) return fail('Place all your tanks.');
+    const taken = [];
+    for (const c of cells) {
+      if (!placeTargets(s, action.by, taken).some(t => t.x === c.x && t.y === c.y)) return fail('You cannot put a tank there.');
+      taken.push(c);
+    }
+    const centre = (n.size - 1) / 2;
+    mine.forEach((p, i) => Object.assign(p, { x: cells[i].x, y: cells[i].y, facing: facingTo(centre - cells[i].x, centre - cells[i].y) }));
+    const entry = [0, 'o', n.players.indexOf(mine[0])];
+    for (const c of cells) entry.push(c.x, c.y);
+    n.history.push(entry);
+    const ev = [{ t: 'place', id: action.by }];
+    if (++n.placing === n.placeOrder.length) {
+      n.phase = 'playing';
+      startTurn(n);
+      ev.push({ t: 'turn', id: n.players[n.turn].id, round: n.round });
+    }
+    n.seq++;
+    n.ev = ev;
+    return { ok: true, state: n, events: ev };
   }
 
   // Start of a turn: gain stars, more when standing in the grey zone, up to the black star limit.
@@ -112,7 +198,7 @@
   function moveTargets(s, id) {
     const me = byId(s, id);
     if (!me || !me.alive) return [];
-    const occ = occupied(s, id);
+    const occ = occupied(s, id), size = sizeOf(s), torus = rulesOf(s).torus;
     const seen = new Set([key(me.x, me.y)]);
     let frontier = [[me.x, me.y]];
     const out = [];
@@ -120,8 +206,8 @@
       const next = [];
       for (const [x, y] of frontier) {
         for (const [dx, dy] of DIRS) {
-          const nx = x + dx, ny = y + dy, k = key(nx, ny);
-          if (!inBounds(nx, ny) || seen.has(k) || occ.has(k)) continue;
+          const nx = torus ? (x + dx + size) % size : x + dx, ny = torus ? (y + dy + size) % size : y + dy, k = key(nx, ny);
+          if (!inBounds(nx, ny, size) || seen.has(k) || occ.has(k)) continue;
           seen.add(k);
           next.push([nx, ny]);
           out.push({ x: nx, y: ny, steps: step, px: x, py: y });
@@ -136,13 +222,21 @@
   function inRange(s, id) {
     const me = byId(s, id);
     if (!me || !me.alive) return [];
-    return s.players.filter(p => p.alive && p.id !== id && dist(me, p) <= me.range);
+    return s.players.filter(p => p.alive && p.id !== id && gap(s, me, p) <= me.range);
   }
 
   // Tanks in range that `id` may shoot: never the same player's other tank.
   function shootTargets(s, id) {
     const me = byId(s, id);
     return inRange(s, id).filter(t => ownerOf(t) !== ownerOf(me));
+  }
+
+  // Tanks that `id` may give a star to (before the limit on black stars).
+  function giveTargets(s, id) {
+    const me = byId(s, id);
+    if (!me || !me.alive) return [];
+    if (!rulesOf(s).farGive) return inRange(s, id);
+    return s.players.filter(p => p.alive && p.id !== id && (ownerOf(p) !== ownerOf(me) || gap(s, me, p) <= me.range));
   }
 
   // The log of the whole game, kept in the state so everyone (also someone returning weeks later) has it.
@@ -152,6 +246,7 @@
   //   's' shot (target seat, x, y)   't' gave 1 AP (target seat, x, y)   'r' range (new range)
   //   'k' destroyed (x, y)   'w' won   'p' passed (committed without acting)
   // Version 2 adds: 't' ends with 1 if a blue star arrived; 'd' detonated (x, y, seats damaged); 'z' a draw.
+  // Version 3 adds, in round 0: 'o' put tanks down (seat of the first tank, x, y, x, y).
   const LOG_LIMIT = 1000;               // oldest entries are dropped beyond this
 
   function record(s, ev, action, round, turn) {
@@ -168,9 +263,9 @@
         const into = [];
         const mover = byId(s, e.id);
         s.players.forEach((p, i) => {
-          if (p.alive && ownerOf(p) !== ownerOf(mover) && dist(p, start) > p.range && dist(p, e.to) <= p.range) into.push(i);
+          if (p.alive && ownerOf(p) !== ownerOf(mover) && gap(s, p, start) > p.range && gap(s, p, e.to) <= p.range) into.push(i);
         });
-        const grey = !inGrey(start.x, start.y) && inGrey(e.to.x, e.to.y) ? 1 : 0;
+        const grey = !isGrey(s, start.x, start.y) && isGrey(s, e.to.x, e.to.y) ? 1 : 0;
         const entry = [round, 'm', seat(e.id), path];
         if (into.length || grey) entry.push(into, grey);
         if (chain) log[log.length - 1] = entry;
@@ -191,7 +286,8 @@
         while (log[0] && log[0][1] === 'k') log.shift();    // never start on a 'k' whose shot has been dropped
       } else {
         // version 2 replays forwards, so keep the board as it was where the log now starts
-        const cut = momentEnd(log, log.length - LOG_LIMIT - 1) + 1;
+        let cut = momentEnd(log, log.length - LOG_LIMIT - 1) + 1;
+        while (log[cut] && log[cut][1] === 'o') cut++;       // never split the placing of the tanks
         s.base = snapshot(replayOn(startOf(s), log.slice(0, cut)));
         log.splice(0, cut);
       }
@@ -226,6 +322,7 @@
   function apply(s, action) {
     const rules = rulesOf(s);
     if (!rules) return fail(NEWER);
+    if (s.phase === 'placing') return place(s, action);
     if (s.phase !== 'playing') return fail('The game is over.');
     if (action.by !== s.players[s.turn].id) return fail('It is not your turn.');
     const n = clone(s);
@@ -249,7 +346,8 @@
       if (stars < 1) return fail(NO_AP);
       const t = byId(n, action.target);
       if (!t || t.id === me.id || !t.alive) return fail('Pick another living tank.');
-      if (dist(me, t) > me.range) return fail('That tank is out of range.');
+      const anywhere = action.type === 'trade' && rules.farGive && ownerOf(t) !== ownerOf(me);
+      if (!anywhere && gap(n, me, t) > me.range) return fail('That tank is out of range.');
       if (action.type === 'shoot' && ownerOf(t) === ownerOf(me)) return fail('You cannot shoot your own tank.');
       if (action.type === 'trade') {
         const problem = tradeProblem(n, me, t);
@@ -265,7 +363,8 @@
         if (n.shot.includes(t.id)) return fail('You already shot that tank this turn.');
         spend(me);
         n.shot.push(t.id);
-        me.facing = facingTo(t.x - me.x, t.y - me.y);   // the gun points at what it last shot
+        const dx = t.x - me.x, dy = t.y - me.y;         // the gun points at what it last shot, the short way
+        me.facing = rules.torus ? facingTo(across(dx, sizeOf(n)), across(dy, sizeOf(n))) : facingTo(dx, dy);
         t.hp--;
         const killed = t.hp <= 0;
         ev.push({ t: 'shoot', from: me.id, to: t.id, x: t.x, y: t.y, hp: t.hp, killed });
@@ -278,7 +377,7 @@
       ev.push({ t: 'range', id: me.id, range: me.range });
     } else if (action.type === 'detonate' && rules.detonate) {
       // free: the tank is lost, and every tank one square up, down, left or right takes 1 damage
-      const hit = n.players.filter(p => p.alive && dist(me, p) === 1);
+      const hit = n.players.filter(p => p.alive && gap(n, me, p) === 1);
       for (const t of hit) t.hp--;
       ev.push({ t: 'detonate', id: me.id, x: me.x, y: me.y, hit: hit.map(t => t.id) });
       destroy(n, [me].concat(hit.filter(t => t.hp <= 0)), ev);
@@ -321,7 +420,7 @@
       s = r.state;
       events.push(...r.events);
     }
-    if (s.phase === 'playing') {
+    if (s.phase === 'playing' && base.phase === 'playing') {
       const r = apply(s, { by: base.players[base.turn].id, type: 'end', pass: actions.length === 0 });
       s = r.state;
       events.push(...r.events);
@@ -351,8 +450,8 @@
   }
 
   // Board notation as in chess: files a to m left to right, ranks 1 to 13 from the bottom up.
-  const FILES = 'abcdefghijklm';
-  const square = (x, y) => FILES[x] + (BOARD - y);
+  const FILES = 'abcdefghijklmnopqrst';
+  const square = (x, y, size = BOARD) => FILES[x] + (size - y);
 
   // A shuffled copy (Fisher-Yates), used to draw the turn order when a game starts.
   function shuffle(list, random = Math.random) {
@@ -387,13 +486,14 @@
 
   // The board where the log begins: a new game, unless the oldest entries have been dropped.
   function startOf(state) {
-    const s = createGame(rosterOf(state), state.startedAt, versionOf(state));
+    const s = createGame(rosterOf(state), state.startedAt, versionOf(state), { size: state.size, placeOrder: state.placeOrder });
     const b = state.base;
     if (!b) return s;
     b.tanks.forEach((row, i) => {
       const [x, y, hp, range, ap, blue, alive, diedAt, facing] = row;
       Object.assign(s.players[i], { x, y, hp, range, ap, blue, alive: !!alive, diedAt, facing });
     });
+    if (s.phase === 'placing') Object.assign(s, { phase: 'playing', placing: s.placeOrder.length });
     return Object.assign(s, { round: b.round, turn: b.turn, deaths: b.deaths, shot: b.shot.map(i => s.players[i].id) });
   }
 
@@ -401,13 +501,18 @@
   function replayOn(start, entries) {
     let s = start;
     const run = action => {
-      const r = apply(s, Object.assign({ by: s.players[s.turn].id }, action));
+      const r = apply(s, Object.assign({ by: placerOf(s) || s.players[s.turn].id }, action));
       if (!r.ok) throw new Error('The log does not fit the board: ' + r.error);
       s = r.state;
       s.history = [];                        // not needed here, and copying it each time is slow
     };
     for (const [round, kind, seat, a, b] of entries) {
       if (OUTCOMES.includes(kind)) continue;             // these follow by themselves
+      if (kind === 'o') {
+        const [, , , ...at] = entries.find(e => e[1] === 'o' && e[2] === seat);
+        run({ type: 'place', cells: at.reduce((c, v, i) => (i % 2 ? c : c.concat({ x: v, y: at[i + 1] })), []) });
+        continue;
+      }
       for (let guard = 0; s.round !== round || s.turn !== seat; guard++) {
         if (guard > s.players.length) throw new Error('The log does not fit the board: wrong turn order.');
         run({ type: 'end' });
@@ -491,6 +596,6 @@
   return {
     VERSION, RULESETS, NEWER, versionOf, rulesOf, ownerOf, starsOf, rosterOf, snapshot, tradeProblem, shootTargets,
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS, SPAWNS2,
-    dist, inGrey, inBounds, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
+    dist, inGrey, inBounds, sizeOf, gap, greyZone, isGrey, defaultSize, MIN_SIZE, MAX_SIZE, placerOf, placeTargets, giveTargets, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
   };
 });

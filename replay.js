@@ -1,9 +1,9 @@
 // Replays: a whole game as a piece of text that can be copied to someone else, and the list of games
 // kept on this device. No DOM, so it can be tested with `node replay.test.js`.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'));
-  else root.Replay = factory(root.Rules);
-})(typeof self !== 'undefined' ? self : this, function (Rules) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'), require('./designs.js'));
+  else root.Replay = factory(root.Rules, root.Designs);
+})(typeof self !== 'undefined' ? self : this, function (Rules, Designs) {
   'use strict';
 
   const PACKED = 'TTR1:', PLAIN = 'TTR0:';      // compressed, or not (browsers too old to compress)
@@ -25,6 +25,8 @@
       h: s.history || []
     };
     if (s.base) c.b = s.base;
+    // version 3: the board's size, the order tanks were placed in, and how many players have placed
+    if (s.size) Object.assign(c, { z: s.size, q: s.placeOrder.map(id => Rules.rosterOf(s).findIndex(p => p.id === id)), n: s.placing });
     return c;
   };
 
@@ -33,23 +35,26 @@
     const fail = () => { throw new Error(BAD); };
     const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fail());
     const list = (v, lo, hi) => (Array.isArray(v) && v.length >= lo && v.length <= hi ? v : fail());
-    const cell = v => int(v, 0, Rules.BOARD - 1);
     if (!c || typeof c !== 'object') fail();
     // checked first: a newer version may lay everything else out differently. No number means version 1.
     const version = c.v === undefined ? 1 : int(c.v, 1, 1000000);
     if (version > Rules.VERSION) throw new Error(Rules.NEWER);
 
     const rules = Rules.RULESETS[version] || fail();
-    const rows = list(c.p, 2 * rules.tanks, 4 * rules.tanks), two = rules.tanks > 1;
+    const most = rules.seats || 4, many = most * rules.tanks;
+    const rows = list(c.p, 2 * rules.tanks, many), two = rules.tanks > 1;
+    const size = rules.torus ? int(c.z, Rules.MIN_SIZE, Rules.MAX_SIZE) : Rules.BOARD;
+    const cell = v => int(v, 0, size - 1);
     if (rows.length % rules.tanks) fail();
     const owners = rows.length / rules.tanks;            // all first tanks, then all second tanks
     const players = rows.map((row, i) => {
       const [name, color, x, y, hp, range, ap, alive, diedAt, facing, blue] = list(row, two ? 11 : 10, two ? 11 : 10);
-      if (typeof name !== 'string' || !Rules.COLORS.includes(color)) fail();
+      if (typeof name !== 'string' || !(rules.place ? Designs.valid(color) : Rules.COLORS.includes(color))) fail();
+      const unplaced = rules.place && x === null && y === null;
       const tank = {
-        id: 'p' + (i + 1), name: name.slice(0, 20), color, x: cell(x), y: cell(y),
+        id: 'p' + (i + 1), name: name.slice(0, 20), color, x: unplaced ? null : cell(x), y: unplaced ? null : cell(y),
         hp: int(hp, 0, Rules.MAX_HP), range: int(range, 0, 1000), ap: int(ap, 0, 100000),
-        alive: int(alive, 0, 1) === 1, diedAt: int(diedAt, 0, 8), facing: int(facing, -360, 360)
+        alive: int(alive, 0, 1) === 1, diedAt: int(diedAt, 0, many), facing: int(facing, -360, 360)
       };
       if (two) {
         const owner = 'p' + (i % owners + 1), num = Math.floor(i / owners) + 1;
@@ -61,11 +66,15 @@
 
     const history = list(c.h, 1, MAX_LOG).map(e => {
       list(e, 3, 7);
+      if (e[1] === 'o' && rules.place) {
+        list(e, 3 + 2 * rules.tanks, 3 + 2 * rules.tanks);
+        return [int(e[0], 0, 0), 'o', seat(e[2])].concat(e.slice(3).map(cell));
+      }
       const head = [int(e[0], 1, 1000000), e[1], seat(e[2])];
       if (e[1] === 'm') {
         const path = list(e[3], 4, 2000).map(cell);
         if (path.length % 2) fail();
-        return e.length > 4 ? head.concat([path, list(e[4], 0, 4).map(seat), int(e[5], 0, 1)]) : head.concat([path]);
+        return e.length > 4 ? head.concat([path, list(e[4], 0, many).map(seat), int(e[5], 0, 1)]) : head.concat([path]);
       }
       if (e[1] === 's' || e[1] === 't') {
         const shot = head.concat(seat(e[3]), cell(e[4]), cell(e[5]));
@@ -82,17 +91,25 @@
     const winner = int(c.w, -1, players.length - 1);
     const state = {
       v: version, startedAt: int(c.t, 0, Number.MAX_SAFE_INTEGER), seq: 0, phase: int(c.o, 0, 1) ? 'over' : 'playing',
-      round: int(c.r, 1, 1000000), turn: seat(c.u), players, shot: [], deaths: int(c.d, 0, 8),
+      round: int(c.r, 1, 1000000), turn: seat(c.u), players, shot: [], deaths: int(c.d, 0, many),
       winner: winner < 0 ? null : Rules.ownerOf(players[winner]), ev: [], history
     };
+    if (rules.place) {
+      const order = list(c.q, owners, owners).map(v => 'p' + (int(v, 0, owners - 1) + 1));
+      if (new Set(order).size !== owners) fail();
+      const placing = int(c.n, 0, owners);
+      Object.assign(state, { size, placeOrder: order, placing });
+      if (placing < owners) state.phase = 'placing';
+      else if (players.some(p => p.x === null)) fail();
+    }
     if (c.b !== undefined) {                              // where a trimmed log starts
       const b = c.b || fail();
       state.base = {
-        round: int(b.round, 1, 1000000), turn: seat(b.turn), deaths: int(b.deaths, 0, 8), shot: list(b.shot, 0, 8).map(seat),
+        round: int(b.round, 1, 1000000), turn: seat(b.turn), deaths: int(b.deaths, 0, many), shot: list(b.shot, 0, many).map(seat),
         tanks: list(b.tanks, players.length, players.length).map(row => {
           const [x, y, hp, range, ap, blue, alive, diedAt, facing] = list(row, 9, 9);
           return [cell(x), cell(y), int(hp, 0, Rules.MAX_HP), int(range, 0, 1000), int(ap, 0, 100000), int(blue, 0, 100000),
-            int(alive, 0, 1), int(diedAt, 0, 8), int(facing, -360, 360)];
+            int(alive, 0, 1), int(diedAt, 0, many), int(facing, -360, 360)];
         })
       };
     }

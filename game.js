@@ -77,10 +77,12 @@
   const now = () => Date.now() + clockSkew;
 
   const shown = () => view || st;      // what is drawn: the draft if there is one
-  const cur = () => st && st.players[st.turn];
+  // whose go it is: in the set-up, the first tank of the player placing
+  const cur = () => st && (st.phase === 'placing' ? st.players.find(p => Rules.ownerOf(p) === Rules.placerOf(st)) : st.players[st.turn]);
+  const placing = () => !!st && st.phase === 'placing';
   // myId is a player; in version 2 each player owns two of the tanks in st.players.
   const iAmPlayer = () => !!(st && st.players.some(p => Rules.ownerOf(p) === myId));
-  const canAct = () => !!(!outdated && st && st.phase === 'playing' && (LOCAL || Rules.ownerOf(cur()) === myId));
+  const canAct = () => !!(!outdated && st && st.phase !== 'over' && (LOCAL || Rules.ownerOf(cur()) === myId));
 
   function ctx() {
     const c = cur();
@@ -93,7 +95,8 @@
       draftLog: view ? view.history.length - (st.history || []).length : 0,
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
-      discord: !LOCAL && iAmPlayer() ? !!hookNow() : null
+      discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
+      targets: placing() && canAct() && pending.length < 2 ? Rules.placeTargets(st, Rules.placerOf(st), pending) : []
     };
   }
 
@@ -111,14 +114,14 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=14') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=15') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
     const mine = canAct();
     if (mine && wasMyTurn === false && alertsOn && document.hidden) {
       const c = cur(), title = 'Your turn - Tank Tactics';
-      const opts = { body: `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
+      const opts = { body: placing() ? `${c.name}: place your tanks in room ${room}.` : `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
       const plain = () => { try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* not allowed here */ } };
       worker().then(() => navigator.serviceWorker.ready).then(reg => reg.showNotification(title, opts)).catch(plain);
     }
@@ -155,7 +158,15 @@
     const c = v.players[v.turn];
     if (!c.alive || Rules.starsOf(c) < 1) return false;
     if (m === 'move') return true;
-    return (m === 'trade' ? Rules.inRange(v, c.id) : Rules.shootTargets(v, c.id)).some(t => (m === 'trade' ? !Rules.tradeProblem(v, c, t) : !v.shot.includes(t.id)));
+    return (m === 'trade' ? Rules.giveTargets(v, c.id) : Rules.shootTargets(v, c.id)).some(t => (m === 'trade' ? !Rules.tradeProblem(v, c, t) : !v.shot.includes(t.id)));
+  }
+
+  // The set-up draft is just the squares picked, so it is shown by putting the tanks on them.
+  function placedView() {
+    if (!pending.length) return null;
+    const v = JSON.parse(JSON.stringify(st)), mine = v.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(st));
+    pending.forEach((c, i) => Object.assign(mine[i], { x: c.x, y: c.y }));
+    return v;
   }
 
   function adopt(s, mine) {
@@ -163,7 +174,7 @@
     pending = []; redone = []; view = null;            // a new committed state replaces any draft
     // keep looking back only if the line being looked at is still the same one
     if (review !== null && !(prev && prev.startedAt === s.startedAt && JSON.stringify((s.history || [])[review]) === JSON.stringify((prev.history || [])[review]))) review = null;
-    const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn;
+    const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn || prev.placing !== s.placing;
     st = s;
     Replay.save(localStorage, s, room, LOCAL);      // kept for "Past games"
 
@@ -191,14 +202,15 @@
     }
   }
 
-  // Turn order (and so starting corner) is drawn at random for each new game, by the player who starts it.
-  // Hot-seat keeps Player 1 to 4 in order.
-  function startGame(players) {
+  // The turn order, and the order tanks are placed in, are drawn at random by the player who starts the game.
+  // Hot-seat keeps Player 1, 2, ... in order. size = board squares across, or null for the recommended size.
+  function startGame(players, size) {
     if (outdated) return;
     const roster = LOCAL ? players : Rules.shuffle(players);
     const startedAt = Math.max(Date.now(), st ? st.startedAt + 1 : 0);   // always newer than the old game
     overDismissed = false;
-    const s = Rules.createGame(roster, startedAt);
+    const ids = roster.map(r => r.id);
+    const s = Rules.createGame(roster, startedAt, Rules.VERSION, { size: size || Rules.defaultSize(roster.length), placeOrder: LOCAL ? ids : Rules.shuffle(ids) });
     applyHook(s, st, true);
     adopt(s, true);
     ping(s);
@@ -266,7 +278,7 @@
   function undo() {
     if (!canAct() || review !== null || !pending.length) return;
     redone.push(pending.pop());
-    view = pending.length ? Rules.preview(st, pending).state : null;
+    view = placing() ? placedView() : pending.length ? Rules.preview(st, pending).state : null;
     message = '';
     if (mode && !modeUsable(mode)) mode = null;
     render();
@@ -274,6 +286,7 @@
 
   function redo() {
     if (!canAct() || review !== null || !redone.length) return;
+    if (placing()) { pending.push(redone.pop()); view = placedView(); message = ''; render(); return; }
     const a = redone[redone.length - 1];
     const r = Rules.apply(shown(), a);
     if (!r.ok) { redone = []; render(); return; }
@@ -285,7 +298,7 @@
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
-    if (!canAct() || review !== null) return;
+    if (!canAct() || review !== null || (placing() && pending.length < 2)) return;
     if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
     lockIn();
   }
@@ -294,7 +307,7 @@
 
   function lockIn() {
     if (!canAct() || review !== null) return;
-    const r = Rules.applyTurn(st, pending);
+    const r = Rules.applyTurn(st, placing() ? [{ by: Rules.placerOf(st), type: 'place', cells: pending }] : pending);
     if (!r.ok) { message = r.error; render(); return; }
     applyHook(r.state, st);
     adopt(r.state, true);
@@ -310,6 +323,13 @@
 
   function onCell(x, y) {
     if (!canAct() || review !== null) return;
+    if (placing()) {
+      if (pending.length >= 2) message = 'Both tanks are down. Commit, or Undo.';
+      else if (!Rules.placeTargets(st, Rules.placerOf(st), pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
+      else { pending.push({ x, y }); redone = []; view = placedView(); message = ''; }
+      render();
+      return;
+    }
     if (!mode) { message = 'Choose an action first.'; render(); return; }
     if (mode === 'move') { perform({ type: 'move', to: { x, y } }); return; }
     const t = shown().players.find(p => p.alive && p.x === x && p.y === y);
@@ -360,7 +380,7 @@
   });
   // An uncommitted draft only exists in this page, so warn before it is thrown away.
   window.addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
-  $('againBtn').onclick = () => startGame(Rules.rosterOf(st));
+  $('againBtn').onclick = () => startGame(Rules.rosterOf(st), st.size);
   $('shareBtn').onclick = copyReplay;
   $('closeBtn').onclick = () => { overDismissed = true; showOver(); };
   $('watchBtn').onclick = () => { $('claim').hidden = true; };
@@ -369,7 +389,10 @@
 
   // ---- local (hot-seat) mode ----
   if (LOCAL) {
-    startGame([1, 2, 3, 4].map(i => ({ id: 'p' + i, name: 'Player ' + i })));
+    // ?local&players=8&size=15 tries other setups
+    const many = Math.min(8, Math.max(2, parseInt(params.get('players'), 10) || 4)), size = parseInt(params.get('size'), 10);
+    startGame(Array.from({ length: many }, (_, i) => ({ id: 'p' + (i + 1), name: 'Player ' + (i + 1) })),
+      size >= Rules.MIN_SIZE && size <= Rules.MAX_SIZE ? size : null);
     window.tankDebug.load = s => adopt(s, false);   // hot-seat only: set up a position from the console
     return;
   }
@@ -394,15 +417,16 @@
     else localStorage.removeItem(HOOK_STORE);
     $('hookHint').textContent = !url ? '' : ok ? 'Turns will be posted to that channel.' : 'That is not a Discord webhook link.';
   };
-  $('startBtn').onclick = () => { if (lobbyReady() && Lobby.canStart(seats, myId, present)) startGame(roster()); };
+  $('startBtn').onclick = () => { if (lobbyReady() && Lobby.canStart(seats, myId, present)) startGame(roster(), Lobby.mapSize(seats)); };
+  $('mapSelect').onchange = () => changeSeat(Lobby.map(+$('mapSelect').value || null, now()));
   $('leaveBtn').onclick = () => changeSeat(Lobby.leave(myId, now()));
   $('sitBtn').onclick = () => changeSeat(Lobby.sit(myId, myName, now()));
 
-  // The first four seats (in join order) are the players, online or not. Turn order is drawn at the start.
+  // The first eight seats (in join order) are the players, online or not. Turn order is drawn at the start.
   const seated = () => Lobby.players(seats);
   const roster = () => seated().map(m => ({ id: m.id, name: m.name, color: m.color }));
   const lobbyReady = () => Lobby.ready(seats);
-  const colorName = c => c.charAt(0).toUpperCase() + c.slice(1);
+  const colorName = c => (Designs.PRESETS[c] ? c.charAt(0).toUpperCase() + c.slice(1) : 'Custom');
 
   // ---- the saved lobby ----
   // Our copy goes to the stored channel, so whoever opens the room later gets it back.
@@ -440,6 +464,82 @@
     return Promise.resolve();
   }
 
+  // ---- picking any colour ----
+  // A colour wheel with the other players' colours marked on it, and a slider for how dark it is.
+  const DESIGN_STORE = 'tank_design';
+  const savedDesign = () => {
+    const c = localStorage.getItem(DESIGN_STORE);
+    return c && Designs.valid(c) ? c : Designs.encode(Designs.solid('#2ab7a9'));
+  };
+  let hue = 0, strength = 0, brightness = 1;
+  const picked = () => Designs.fromHsv(hue, strength, brightness);
+  // where a colour sits on the wheel, as CSS positions
+  const spot = (h, s) => ({ left: `${50 + 50 * s * Math.cos(h * Math.PI / 180)}%`, top: `${50 + 50 * s * Math.sin(h * Math.PI / 180)}%` });
+
+  // the other players who have a colour, and those colours
+  const others = () => Lobby.view(seats).filter(m => m.color && m.id !== myId);
+  const takenColours = () => others().map(m => Designs.look(m.color).hull);
+  // why the wheel position cannot be used, or ''
+  const clash = (h, s) => {
+    const i = Designs.tooClose(h, s, takenColours());
+    return i < 0 ? '' : `Too close to ${others()[i].name}’s colour.`;
+  };
+
+  function openDesigner(color) {
+    [hue, strength, brightness] = Designs.toHsv(Designs.decode(color).hull);
+    [hue, strength] = Designs.nearestFree(hue, strength, takenColours());
+    brightness = Math.max(0.15, brightness);
+    $('designError').textContent = '';
+    $('design').hidden = false;
+    drawDesigner();
+  }
+
+  function drawDesigner() {
+    const hex = picked(), code = Designs.encode(Designs.solid(hex)), look = Designs.look(code);
+    const tag = document.createElement('span');
+    tag.className = 'tag'; tag.textContent = myName;
+    tag.style.background = hex; tag.style.color = look.text;
+    $('designTank').innerHTML = UI.tankChip(code, 100, 1, -40) + UI.tankChip(code, 100, 2, 30);
+    $('designTank').appendChild(tag);
+    $('wheelColours').style.filter = `brightness(${brightness})`;       // exactly what the darkness does to a colour
+    Object.assign($('wheelKnob').style, spot(hue, strength), { background: hex });
+    $('designSave').disabled = !!clash(hue, strength);       // someone may have taken a colour here meanwhile
+    $('wheelOthers').replaceChildren(...others().flatMap(m => {
+      const theirs = Designs.look(m.color).hull, [h, s] = Designs.toHsv(theirs);
+      const zone = document.createElement('span');
+      zone.className = 'zone';
+      Object.assign(zone.style, spot(h, s), { width: `${Designs.CLOSE * 100}%` });
+      const mark = document.createElement('span');
+      mark.className = 'mark'; mark.title = `${m.name}’s colour`;
+      Object.assign(mark.style, spot(h, s), { background: theirs });
+      mark.appendChild(document.createElement('em')).textContent = m.name;
+      return [zone, mark];
+    }));
+    $('designShade').value = Math.round(brightness * 100);
+    $('designShade').style.background = `linear-gradient(to right, #000, ${Designs.fromHsv(hue, strength, 1)})`;
+  }
+
+  function pickAt(e) {
+    const box = $('wheel').getBoundingClientRect(), r = box.width / 2;
+    const dx = e.clientX - box.left - r, dy = e.clientY - box.top - r;
+    const h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, s = Math.min(1, Math.hypot(dx, dy) / r);
+    $('designError').textContent = clash(h, s);
+    if (!$('designError').textContent) { hue = h; strength = s; }   // inside a circle the click does nothing
+    drawDesigner();
+  }
+  $('wheel').addEventListener('pointerdown', e => { $('wheel').setPointerCapture(e.pointerId); pickAt(e); });
+  $('wheel').addEventListener('pointermove', e => { if (e.buttons) pickAt(e); });
+  $('designShade').oninput = () => { brightness = $('designShade').value / 100; drawDesigner(); };
+  $('designCancel').onclick = () => { $('design').hidden = true; };
+  $('designSave').onclick = () => {
+    const code = Designs.encode(Designs.solid(picked()));
+    if (clash(hue, strength)) { $('designError').textContent = clash(hue, strength); return; }
+    if (Lobby.view(seats).some(m => m.color === code && m.id !== myId)) { $('designError').textContent = 'Someone already has exactly this colour.'; return; }
+    localStorage.setItem(DESIGN_STORE, code);
+    $('design').hidden = true;
+    pickColor(code).catch(() => {});
+  };
+
   function renderLobby() {
     if (!presenceReady || st) return;
     const members = Lobby.view(seats);
@@ -451,7 +551,7 @@
     $('pickLabel').hidden = $('pickList').hidden = !iAmSeated;
     const picks = $('pickList');
     picks.innerHTML = '';
-    for (const c of Rules.COLORS) {
+    for (const c of Designs.NAMES) {
       const owner = members.find(m => m.color === c);
       const b = document.createElement('button');
       const taken = !!owner && owner.id !== myId;
@@ -462,6 +562,21 @@
       b.onclick = () => pickColor(mine && mine.color === c ? null : c).catch(() => {});
       picks.appendChild(b);
     }
+    const own = mine && mine.color && !Designs.PRESETS[mine.color] ? mine.color : null;
+    const design = document.createElement('button');
+    design.innerHTML = `${UI.tankChip(own || savedDesign(), 56)}<span>${own ? 'My colour' : 'Any colour'}</span>`;
+    design.classList.toggle('sel', !!own);
+    design.onclick = () => openDesigner(own || savedDesign());
+    picks.appendChild(design);
+
+    // Board size: the host chooses, everyone sees it.
+    const count = Math.max(2, players.length), chosen = Lobby.mapSize(seats), select = $('mapSelect');
+    select.innerHTML = `<option value="">Recommended (${Rules.defaultSize(count)} × ${Rules.defaultSize(count)} for ${count} players)</option>` +
+      Array.from({ length: Rules.MAX_SIZE - Rules.MIN_SIZE + 1 }, (_, i) => i + Rules.MIN_SIZE)
+        .map(n => `<option value="${n}">${n} × ${n}</option>`).join('');
+    select.value = chosen ? String(chosen) : '';
+    select.disabled = !(players[0] && players[0].id === myId);
+    if (!$('design').hidden) drawDesigner();       // someone may have picked or changed a colour
 
     // Everyone with a seat, in join order, then anyone online without one. Seats stay while their
     // owner is away, so the lobby can fill up over a day.
@@ -472,9 +587,10 @@
     const row = (m, note, removable) => {
       const li = document.createElement('li');
       const chip = m.color ? UI.tankChip(m.color, 44) : '<svg width="44" height="40"></svg>';
-      const bg = m.color ? UI.TANK[m.color].tag : '#eee';
+      const bg = m.color ? Designs.look(m.color).tag : '#eee';
       li.innerHTML = `<span>${chip}</span><span class="tag" style="background:${bg}"></span><em></em>`;
       li.querySelector('.tag').textContent = m.name;
+      if (m.color) li.querySelector('.tag').style.color = Designs.look(m.color).text;
       li.querySelector('em').textContent = note;
       if (removable) {
         const b = document.createElement('button');
@@ -507,7 +623,7 @@
       ? (isHost ? '' : `${host.name} is away, so you can start the game. `) +
         (players.length < 2 ? 'Waiting for at least one more player\u2026'
           : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
-          : `Start when everyone is in (${players.length}/4). Turn order is drawn at random.`)
+          : `Start when everyone is in (${players.length}/${Lobby.SEATS}). Everyone then places their tanks.`)
       : host ? `Waiting for ${host.name} to start the game\u2026`
       : 'Take a seat to play.';
   }
@@ -544,8 +660,9 @@
         const b = document.createElement('button');
         const chip = s.color ? UI.tankChip(s.color, 36) : '<svg width="36" height="32"></svg>';
         b.innerHTML = `<span>${chip}</span><span class="tag"></span><em></em>`;
-        b.querySelector('.tag').style.background = s.color ? UI.TANK[s.color].tag : '#eee';
+        b.querySelector('.tag').style.background = s.color ? Designs.look(s.color).tag : '#eee';
         b.querySelector('.tag').textContent = s.name;
+        if (s.color) b.querySelector('.tag').style.color = Designs.look(s.color).text;
         b.querySelector('em').textContent = [s.color ? colorName(s.color) + ' tank' : 'no tank yet',
           s.place === 0 ? 'host' : s.place < Lobby.SEATS ? `seat ${s.place + 1}` : 'watching'].join(', ');
         b.onclick = () => done(s.id);
@@ -572,10 +689,11 @@
     if (box.hidden || !st) return;
     const list = $('claimList');
     list.innerHTML = '';
-    for (const p of Rules.rosterOf(st)) {
+    const players = Rules.rosterOf(st);             // in turn order, which stays hidden during the set-up
+    for (const p of placing() ? st.placeOrder.map(id => players.find(q => q.id === id)) : players) {
       const b = document.createElement('button');
       const online = present.has(p.id) && p.id !== myId;
-      b.innerHTML = `<span>${UI.tankChip(p.color, 36)}</span><span class="tag" style="background:${UI.TANK[p.color].tag}"></span><em></em>`;
+      b.innerHTML = `<span>${UI.tankChip(p.color, 36)}</span><span class="tag" style="background:${Designs.look(p.color).tag};color:${Designs.look(p.color).text}"></span><em></em>`;
       b.querySelector('.tag').textContent = p.name;
       const alive = st.players.some(t => t.alive && Rules.ownerOf(t) === p.id);
       b.querySelector('em').textContent = !alive ? 'eliminated' : online ? 'online now' : '';

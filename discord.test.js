@@ -5,7 +5,7 @@ const R = require('./rules.js');
 const Replay = require('./replay.js');
 
 const HOOK = 'https://discord.com/api/webhooks/123456/abc-DEF_9';
-const game = () => R.createGame([{ id: 'a', name: 'Ann' }, { id: 'b', name: '@everyone' }], 1);
+const game = () => R.createGame([{ id: 'a', name: 'Ann' }, { id: 'b', name: '@everyone' }], 1, 2);
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 
@@ -19,6 +19,11 @@ test('only Discord webhook links are used', () => {
 test('the message names whose turn it is', () => {
   assert.equal(D.text(game(), 'ABCDE'), '**Ann**, it is your turn (tank 1). Round 1, room ABCDE');
   assert.match(D.text(game(), 'ABCDE', 'https://x.test/?room=ABCDE'), /<https:\/\/x\.test\/\?room=ABCDE>$/);
+});
+
+test('while tanks are being placed, the message names who places next', () => {
+  const s = R.createGame([{ id: 'a', name: 'Ann' }, { id: 'b', name: 'Bob' }], 1, 3, { placeOrder: ['b', 'a'] });
+  assert.equal(D.text(s, 'R'), '**Bob**, it is your turn to place your tanks, room R');
 });
 
 test('a finished game names the winner or says draw, and names cannot format or mention', () => {
