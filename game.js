@@ -114,7 +114,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=25') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=26') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
