@@ -425,6 +425,7 @@
   $('lobbyRoom').textContent = room;
   $('inviteUrl').value = location.href;
   $('nameInput').value = myName;
+  $('nameInput').dispatchEvent(new Event('input'));   // a saved name keeps to the width limit too (index.html)
   $('nameInput').focus();
   $('copyBtn').onclick = copyInvite;
   $('keyStep').hidden = !!ablyKey();
