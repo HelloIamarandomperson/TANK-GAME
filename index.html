@@ -36,7 +36,7 @@
     #design { z-index: 2; }
     #designTank { display: flex; justify-content: center; align-items: center; gap: 20px; }
     #designTank .tag { padding: 2px 8px; }
-    #wheel { position: relative; width: min(280px, 70vw); aspect-ratio: 1; margin: 14px auto 18px; cursor: crosshair; touch-action: none; user-select: none; }
+    #wheel { position: relative; width: min(280px, 70vw); aspect-ratio: 1; margin: 14px auto 18px; cursor: crosshair; touch-action: none; }
     #wheelColours { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px #000;
       background: radial-gradient(circle closest-side, #fff, rgba(255, 255, 255, 0)), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
     #wheelKnob, .mark { position: absolute; box-sizing: border-box; transform: translate(-50%, -50%); border-radius: 50%; }
@@ -59,7 +59,7 @@
     .hint { color: #555; }
 
     /* ---- game stage ---- */
-    #stage { display: none; width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; }
+    #stage { display: none; width: 100vw; height: 100vh; }
     body.playing #stage { display: block; }
     body.playing #lobby { display: none; }
     body.small #stage { margin: 0 auto; }   /* small screens: ui.js sets its size, and the page scrolls */
