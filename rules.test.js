@@ -642,7 +642,7 @@ const v3 = (n, opts) => R.createGame(people(n), 1, 3, opts);
 // put everyone down, each on the first squares allowed
 const placeAll = s => {
   while (s.phase === 'placing') {
-    const by = R.placerOf(s), a = R.placeTargets(s, by)[0], b = R.placeTargets(s, by, [a])[0];
+    const by = R.placerOf(s), a = R.placeTargets(s)[0], b = R.placeTargets(s, [a])[0];
     s = act(s, by, 'place', { cells: [a, b] });
   }
   return s;
@@ -673,22 +673,13 @@ test('v3: tanks are placed in the drawn order, both at once, and play starts aft
   assert.deepEqual([s.phase, s.turn, s.round, s.players[0].ap], ['playing', 0, 1, 1]);
 });
 
-test('v3: not in the grey zone, and out of every opponent\'s range, counting round the edges', () => {
+test('v3: a tank may go right beside an opponent, but not in the grey zone or on a tank', () => {
   const s = act(v3(2), 'p0', 'place', { cells: [{ x: 0, y: 0 }, { x: 0, y: 1 }] });
-  const can = (x, y) => R.placeTargets(s, 'p1').some(c => c.x === x && c.y === y);
-  assert.equal(can(3, 3), false);              // grey
-  assert.equal(can(6, 0), false);              // one step away round the edge
-  assert.equal(can(0, 6), false);
-  assert.equal(can(3, 0), true);
-  // your own tanks may sit side by side
-  assert.equal(R.apply(s, { by: 'p1', type: 'place', cells: [{ x: 3, y: 0 }, { x: 4, y: 0 }] }).ok, true);
-});
-
-test('v3: the range rule is dropped when there is no square that obeys it', () => {
-  const s = v3(2);
-  for (let y = 0; y < 7; y += 2) for (let x = 0; x < 7; x += 2) if (!R.isGrey(s, x, y)) s.players.push({ id: `b${x}${y}`, owner: 'block', x, y, alive: true });
-  const free = R.placeTargets(s, 'p0');
-  assert.ok(free.length > 0 && free.every(c => !R.isGrey(s, c.x, c.y)));
+  const put = (x, y) => R.apply(s, { by: 'p1', type: 'place', cells: [{ x, y }, { x: 6, y: 1 }] }).ok;
+  assert.equal(put(1, 0), true);
+  assert.equal(put(3, 3), false);              // grey
+  assert.equal(put(0, 0), false);              // taken
+  assert.equal(put(6, 1), false);              // both on one square
 });
 
 test('v3: moving and shooting wrap round the edges, and the gun points the short way', () => {

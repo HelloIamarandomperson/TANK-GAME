@@ -119,26 +119,18 @@
   // ---- putting tanks down (version 3) ----
   const placerOf = s => (s.phase === 'placing' ? s.placeOrder[s.placing] : null);
 
-  // The squares player `owner` may put their next tank on: empty, not grey, and beyond the starting range of
-  // every opponent. On a board too crowded for that, the range rule is dropped. taken = squares already
-  // picked this turn.
-  function placeTargets(s, owner, taken = []) {
+  // The squares a tank may be put on: empty and not grey, right beside an opponent's is fine.
+  // taken = squares already picked this turn.
+  function placeTargets(s, taken = []) {
     const n = sizeOf(s), used = new Set(taken.map(c => key(c.x, c.y)));
-    const enemies = [];
-    for (const p of s.players) {
-      if (p.x === null) continue;
-      used.add(key(p.x, p.y));
-      if (ownerOf(p) !== owner) enemies.push(p);
-    }
-    const free = [], safe = [];
+    for (const p of s.players) if (p.x !== null) used.add(key(p.x, p.y));
+    const free = [];
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
-        if (used.has(key(x, y)) || isGrey(s, x, y)) continue;
-        free.push({ x, y });
-        if (enemies.every(e => gap(s, e, { x, y }) > START_RANGE)) safe.push({ x, y });
+        if (!used.has(key(x, y)) && !isGrey(s, x, y)) free.push({ x, y });
       }
     }
-    return safe.length ? safe : free;
+    return free;
   }
 
   // One player's placement turn: both tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
@@ -149,7 +141,7 @@
     if (cells.length !== mine.length) return fail('Place all your tanks.');
     const taken = [];
     for (const c of cells) {
-      if (!placeTargets(s, action.by, taken).some(t => t.x === c.x && t.y === c.y)) return fail('You cannot put a tank there.');
+      if (!placeTargets(s, taken).some(t => t.x === c.x && t.y === c.y)) return fail('You cannot put a tank there.');
       taken.push(c);
     }
     const centre = (n.size - 1) / 2;

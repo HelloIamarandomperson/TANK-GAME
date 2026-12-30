@@ -886,8 +886,7 @@ const UI = (function () {
       s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
       s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === 2), 'Lock in your actions and end your turn');
     }
-    if (placing && ctx.review === null) return s + text(3630, 1500, 36, 'Not in the grey centre, and more than 2 squares from') +
-      text(3630, 1550, 36, 'every opponent’s tank (counting round the edges).');
+    if (placing && ctx.review === null) return s + text(3630, 1500, 36, 'Any empty square outside the grey centre.');
     const all = placing ? [] : buttons(state, ctx, cur), step = all.length > 4 ? 84 : 100;   // five buttons sit closer together
     all.forEach((b, i) => {
       const y = 1420 - (all.length > 4 ? 6 : 0) + i * step, h = step - 10, mid = y + h / 2 + 14;

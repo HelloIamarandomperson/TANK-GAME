@@ -19,7 +19,7 @@ function randomGame(seed, players, version = R.VERSION) {
   const roster = ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x }));
   let s = R.createGame(roster, 1700000000000 + seed, version);
   while (s.phase === 'placing') {
-    const by = R.placerOf(s), one = pick(R.placeTargets(s, by)), two = pick(R.placeTargets(s, by, [one]));
+    const by = R.placerOf(s), one = pick(R.placeTargets(s)), two = pick(R.placeTargets(s, [one]));
     s = R.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
   }
   for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
@@ -176,7 +176,7 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   const design = Ds.encode(Ds.solid('#1c4587'));
   let s = V.createGame([{ id: 'a', name: 'Ann', color: design }, { id: 'b', name: 'Bob', color: 'teal' }], 5, 3, { size: 9, placeOrder: ['b', 'a'] });
   const step = () => {
-    const by = V.placerOf(s), one = V.placeTargets(s, by)[0], two = V.placeTargets(s, by, [one])[0];
+    const by = V.placerOf(s), one = V.placeTargets(s)[0], two = V.placeTargets(s, [one])[0];
     s = V.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
   };
   step();

@@ -96,7 +96,7 @@
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
       discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
-      targets: placing() && canAct() && pending.length < 2 ? Rules.placeTargets(st, Rules.placerOf(st), pending) : []
+      targets: placing() && canAct() && pending.length < 2 ? Rules.placeTargets(st, pending) : []
     };
   }
 
@@ -114,7 +114,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=16') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=18') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -325,7 +325,7 @@
     if (!canAct() || review !== null) return;
     if (placing()) {
       if (pending.length >= 2) message = 'Both tanks are down. Commit, or Undo.';
-      else if (!Rules.placeTargets(st, Rules.placerOf(st), pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
+      else if (!Rules.placeTargets(st, pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
       else { pending.push({ x, y }); redone = []; view = placedView(); message = ''; }
       render();
       return;

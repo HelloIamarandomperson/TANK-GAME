@@ -74,9 +74,8 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 ### Setup
 
 - Each player has **2 tanks**, #1 and #2. Each starts with 3 HP, a shooting range of 2 and its own stars.
-- Players place their tanks first, one player at a time in a random order, both tanks at once. Not in the
-  grey centre, and more than 2 squares from every opponent's tank (counting round the edges). If a crowded
-  board leaves no such square, any empty square outside the grey centre will do.
+- Players place their tanks first, one player at a time in a random order, both tanks at once, on any empty
+  square outside the grey centre, even right beside an opponent.
 - The turn order is drawn at random too, and shown only once every tank is down.
 
 ### Turns
