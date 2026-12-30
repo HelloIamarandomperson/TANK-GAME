@@ -642,44 +642,60 @@ const v3 = (n, opts) => R.createGame(people(n), 1, 3, opts);
 // put everyone down, each on the first squares allowed
 const placeAll = s => {
   while (s.phase === 'placing') {
-    const by = R.placerOf(s), a = R.placeTargets(s)[0], b = R.placeTargets(s, [a])[0];
-    s = act(s, by, 'place', { cells: [a, b] });
+    const by = R.placerOf(s), cells = [];
+    while (cells.length < 3) cells.push(R.placeTargets(s, cells)[0]);
+    s = act(s, by, 'place', { cells });
   }
   return s;
 };
-// a playing game with tanks moved by hand: at = { 'p0/1': [x, y], ... }
-const setUp = (n, at, opts) => { const s = placeAll(v3(n, opts)); for (const id in at) place(s, id, ...at[id]); return s; };
+// a playing game with tanks moved by hand: at = { 'p0/1': [x, y], ... }. The #3 tanks are taken off the board,
+// out of the way of what each test sets up.
+const setUp = (n, at, opts) => {
+  const s = placeAll(v3(n, opts));
+  s.players = s.players.filter(p => p.num !== 3);
+  for (const id in at) place(s, id, ...at[id]);
+  return s;
+};
+const cells = (...list) => list.map(([x, y]) => ({ x, y }));
 
 test('v3: board size follows the player count, 8 can play, and 7 to 20 can be chosen', () => {
   assert.equal(v3(2).size, 7);
-  assert.equal(v3(3).size, 8);
-  assert.equal(v3(8).size, 13);
-  assert.equal(v3(8).players.length, 16);
+  assert.equal(v3(3).size, 9);
+  assert.equal(v3(4).size, 11);
+  assert.equal(v3(8).size, 19);
+  assert.equal(v3(8).players.length, 24);
   assert.equal(v3(2, { size: 20 }).size, 20);
   assert.throws(() => v3(2, { size: 6 }));
   assert.throws(() => v3(2, { size: 21 }));
 });
 
-test('v3: tanks are placed in the drawn order, both at once, and play starts after the last', () => {
+test('v3: tanks are placed in the drawn order, all three at once, and play starts after the last', () => {
   let s = v3(2, { placeOrder: ['p1', 'p0'] });
   assert.equal(s.phase, 'placing');
   assert.equal(R.placerOf(s), 'p1');
-  assert.equal(R.apply(s, { by: 'p0', type: 'place', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }).ok, false);
+  assert.equal(R.apply(s, { by: 'p0', type: 'place', cells: cells([0, 0], [1, 0], [2, 0]) }).ok, false);
   assert.equal(R.apply(s, { by: 'p1', type: 'move', to: { x: 0, y: 0 } }).ok, false);
-  assert.equal(R.apply(s, { by: 'p1', type: 'place', cells: [{ x: 0, y: 0 }] }).ok, false);
-  s = R.applyTurn(s, [{ by: 'p1', type: 'place', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }] }]).state;
+  assert.equal(R.apply(s, { by: 'p1', type: 'place', cells: cells([0, 0], [1, 0]) }).ok, false);           // one tank short
+  s = R.applyTurn(s, [{ by: 'p1', type: 'place', cells: cells([0, 0], [1, 0], [2, 0]) }]).state;
   assert.deepEqual([s.seq, s.phase, R.placerOf(s)], [1, 'placing', 'p0']);
-  s = act(s, 'p0', 'place', { cells: [{ x: 3, y: 1 }, { x: 4, y: 1 }] });
+  s = act(s, 'p0', 'place', { cells: cells([3, 1], [4, 1], [5, 1]) });
   assert.deepEqual([s.phase, s.turn, s.round, s.players[0].ap], ['playing', 0, 1, 1]);
 });
 
 test('v3: a tank may go right beside an opponent, but not in the grey zone or on a tank', () => {
-  const s = act(v3(2), 'p0', 'place', { cells: [{ x: 0, y: 0 }, { x: 0, y: 1 }] });
-  const put = (x, y) => R.apply(s, { by: 'p1', type: 'place', cells: [{ x, y }, { x: 6, y: 1 }] }).ok;
+  const s = act(v3(2), 'p0', 'place', { cells: cells([0, 0], [0, 1], [0, 2]) });
+  const put = (x, y) => R.apply(s, { by: 'p1', type: 'place', cells: cells([x, y], [6, 1], [6, 2]) }).ok;
   assert.equal(put(1, 0), true);
   assert.equal(put(3, 3), false);              // grey
   assert.equal(put(0, 0), false);              // taken
-  assert.equal(put(6, 1), false);              // both on one square
+  assert.equal(put(6, 1), false);              // two on one square
+});
+
+test('v3: each player has 3 tanks, and all #1 go, then #2, then #3', () => {
+  let s = placeAll(v3(2));
+  const order = [];
+  for (let i = 0; i < 6; i++) { order.push(s.players[s.turn].id); s = R.applyTurn(s, []).state; }
+  assert.deepEqual(order, ['p0/1', 'p1/1', 'p0/2', 'p1/2', 'p0/3', 'p1/3']);
 });
 
 test('v3: moving and shooting wrap round the edges, and the gun points the short way', () => {
@@ -709,7 +725,7 @@ test('v3: stars go to opponents at any distance, to your own tank only in range'
 
 test('v3: the grey zone is centred, and gone after round 8', () => {
   assert.deepEqual(R.greyZone(v3(2)), { min: 2, max: 4 });
-  assert.deepEqual(R.greyZone(v3(3)), { min: 3, max: 4 });
+  assert.deepEqual(R.greyZone(v3(3, { size: 8 })), { min: 3, max: 4 });
   let s = setUp(2, { 'p0/1': [3, 3], 'p0/2': [0, 0], 'p1/1': [0, 3], 'p1/2': [1, 5] });
   s.players[0].ap = 0;
   while (s.round < 8 || s.turn !== 0) s = R.applyTurn(s, []).state;
@@ -726,7 +742,7 @@ test('v3: looking back replays the placing and every turn, also after the log is
   const placed = s.players.map(p => [p.x, p.y]);
   assert.deepEqual(R.rewind(s, 2).players.map(p => [p.x, p.y]), placed);
   assert.equal(R.rewind(s, 0).phase, 'placing');
-  assert.equal(R.rewind(s, 0).players.filter(p => p.x !== null).length, 2);
+  assert.equal(R.rewind(s, 0).players.filter(p => p.x !== null).length, 3);
   for (let i = 0; i < 1100; i++) s = R.applyTurn(s, s.players[s.turn].ap >= 2 && i % 3 === 0 ? [{ by: s.players[s.turn].id, type: 'range' }] : []).state;
   assert.ok(s.history.length <= 1000 && s.base);
   const last = R.rewind(s, s.history.length - 1);

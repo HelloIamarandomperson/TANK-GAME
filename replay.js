@@ -65,7 +65,7 @@
     const seat = v => int(v, 0, players.length - 1);
 
     const history = list(c.h, 1, MAX_LOG).map(e => {
-      list(e, 3, 7);
+      list(e, 3, 9);
       if (e[1] === 'o' && rules.place) {
         list(e, 3 + 2 * rules.tanks, 3 + 2 * rules.tanks);
         return [int(e[0], 0, 0), 'o', seat(e[2])].concat(e.slice(3).map(cell));

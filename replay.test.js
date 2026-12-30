@@ -19,8 +19,9 @@ function randomGame(seed, players, version = R.VERSION) {
   const roster = ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal'].slice(0, players).map(x => ({ id: 'secret-' + x, name: x }));
   let s = R.createGame(roster, 1700000000000 + seed, version);
   while (s.phase === 'placing') {
-    const by = R.placerOf(s), one = pick(R.placeTargets(s)), two = pick(R.placeTargets(s, [one]));
-    s = R.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
+    const by = R.placerOf(s), cells = [];
+    while (cells.length < R.rulesOf(s).tanks) cells.push(pick(R.placeTargets(s, cells)));
+    s = R.applyTurn(s, [{ by, type: 'place', cells }]).state;
   }
   for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
     const acts = [];
@@ -176,8 +177,9 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   const design = Ds.encode(Ds.solid('#1c4587'));
   let s = V.createGame([{ id: 'a', name: 'Ann', color: design }, { id: 'b', name: 'Bob', color: 'teal' }], 5, 3, { size: 9, placeOrder: ['b', 'a'] });
   const step = () => {
-    const by = V.placerOf(s), one = V.placeTargets(s)[0], two = V.placeTargets(s, [one])[0];
-    s = V.applyTurn(s, [{ by, type: 'place', cells: [one, two] }]).state;
+    const by = V.placerOf(s), cells = [];
+    while (cells.length < 3) cells.push(V.placeTargets(s, cells)[0]);
+    s = V.applyTurn(s, [{ by, type: 'place', cells }]).state;
   };
   step();
   let back = await P.unpack(await P.pack(s));
@@ -186,6 +188,6 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   s = V.applyTurn(s, [{ by: s.players[s.turn].id, type: 'range' }]).state;
   back = await P.unpack(await P.pack(s));
   same.deepEqual(back.players.map(p => [p.x, p.y, p.range, p.color]), s.players.map(p => [p.x, p.y, p.range, p.color]));
-  same.deepEqual(V.rewind(back, 0).players.filter(p => p.x !== null).length, 2);
+  same.deepEqual(V.rewind(back, 0).players.filter(p => p.x !== null).length, 3);
   console.log('ok   version 3 replay: placing, board size and custom designs');
 })().catch(e => { console.error(e); process.exit(1); });

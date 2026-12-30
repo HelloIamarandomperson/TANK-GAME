@@ -96,7 +96,7 @@
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
       discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
-      targets: placing() && canAct() && pending.length < 2 ? Rules.placeTargets(st, pending) : []
+      targets: placing() && canAct() && pending.length < Rules.rulesOf(st).tanks ? Rules.placeTargets(st, pending) : []
     };
   }
 
@@ -114,7 +114,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=18') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=19') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -298,7 +298,7 @@
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
-    if (!canAct() || review !== null || (placing() && pending.length < 2)) return;
+    if (!canAct() || review !== null || (placing() && pending.length < Rules.rulesOf(st).tanks)) return;
     if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
     lockIn();
   }
@@ -324,7 +324,7 @@
   function onCell(x, y) {
     if (!canAct() || review !== null) return;
     if (placing()) {
-      if (pending.length >= 2) message = 'Both tanks are down. Commit, or Undo.';
+      if (pending.length >= Rules.rulesOf(st).tanks) message = 'All your tanks are down. Commit, or Undo.';
       else if (!Rules.placeTargets(st, pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
       else { pending.push({ x, y }); redone = []; view = placedView(); message = ''; }
       render();

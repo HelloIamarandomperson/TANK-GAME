@@ -23,7 +23,7 @@ Extra things:
   tries other set-ups).
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
-- **Show or hide ranges**: click a player's name in the table for both their tanks, or one tank, in the table or on
+- **Show or hide ranges**: click a player's name in the table for all their tanks, or one tank, in the table or on
   the board, for just that one. **Ranges** (left of the table) hides or shows them all. The diamond beside a tank's
   range is filled while it shows and crossed out while it is hidden. On the board, a tank you click while Move, Shoot
   or Give is picked, or while you are placing your tanks, still counts for that instead. This is only on your own
@@ -66,21 +66,21 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 ### The board
 
 - The edges wrap round: going off one side brings you in on the other, for movement, range and detonations.
-- The host picks the size in the lobby, 7 x 7 to 20 x 20. Recommended: 7 x 7 for two players, one more for
-  each extra player (13 x 13 for eight).
+- The host picks the size in the lobby, 7 x 7 to 20 x 20. Recommended: 7 x 7 for two players, 2 more for
+  each extra player (19 x 19 for eight).
 - The grey centre is 3 x 3 on an odd size and 2 x 2 on an even one. It is gone after round 8.
-- **View** (left of the table) switches between the normal board and one with your two tanks in the middle.
+- **View** (left of the table) switches between the normal board and one with your tanks in the middle.
 
 ### Setup
 
-- Each player has **2 tanks**, #1 and #2. Each starts with 3 HP, a shooting range of 2 and its own stars.
-- Players place their tanks first, one player at a time in a random order, both tanks at once, on any empty
+- Each player has **3 tanks**, #1, #2 and #3. Each starts with 3 HP, a shooting range of 2 and its own stars.
+- Players place their tanks first, one player at a time in a random order, all 3 tanks at once, on any empty
   square outside the grey centre, even right beside an opponent.
 - The turn order is drawn at random too, and shown only once every tank is down.
 
 ### Turns
 
-- One tank at a time: everyone's #1 in player order, then everyone's #2, then repeat.
+- One tank at a time: everyone's #1 in player order, then everyone's #2, then #3, then repeat.
 - At the start of its turn a tank gets **1 star**, or **2** if it stands in the grey centre.
 - Your actions are a draft that only you see. **Undo** and **Redo** freely (Ctrl+Z / Ctrl+Y).
 - Press **Commit** to end the turn. A committed turn cannot be taken back.
@@ -94,8 +94,8 @@ Each costs 1 star unless marked free.
 - **Move**: 1 or 2 steps up, down, left or right (you can turn between steps). You cannot enter or pass
   through a tank.
 - **Shoot**: an opponent's tank in range loses 1 HP. A tank can shoot each target once per turn; your other
-  tank can shoot it too. You cannot shoot your own tanks.
-- **Give**: hand 1 star to any opponent's tank, at any distance, or to your own other tank if it is in range.
+  tanks can shoot it too. You cannot shoot your own tanks.
+- **Give**: hand 1 star to any opponent's tank, at any distance, or to another of your own tanks if it is in range.
 - **Increase range**: +1 range for this tank.
 - **Detonate** (free): this tank is destroyed, and every tank directly up, down, left or right of it loses
   1 HP, yours included. All tanks destroyed by the blast die at once.
@@ -118,7 +118,7 @@ Range counts steps, so it covers a diamond (the tinted area on the board), not a
 
 ### Losing and winning
 
-- A tank at 0 HP is out and its turns are skipped. You are out when both your tanks are.
+- A tank at 0 HP is out and its turns are skipped. You are out when all your tanks are.
 - Placings follow the order players went out: first out is last. Players knocked out by the same blast tie.
 - If one blast destroys every remaining tank, the game is a draw.
 
@@ -126,7 +126,9 @@ Range counts steps, so it covers a diamond (the tinted area on the board), not a
 
 The table at the top left has a row per player and a column per tank, showing its stars, HP and range. The
 cell of the tank whose turn it is takes its player's colour. #2 tanks have their own shape (hexagon hull, big
-round turret). The table and the #2 shape follow `Tanks.svg`.
+round turret), and so do #3 tanks (square hull, pentagon turret, pointed gun). The table and the #2 shape
+follow `Tanks.svg`, and the #3 shape follows `Untitled_drawing.svg`. `Spare_tank.svg`
+is an unused shape kept for a possible 4th tank.
 
 ### Tank designs
 
