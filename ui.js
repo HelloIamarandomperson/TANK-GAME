@@ -369,9 +369,34 @@ const UI = (function () {
     return s;
   }
 
+  // A highlight covers the game's words or the log, never both: a drag that starts in one stays out of the
+  // other, and Select all still means the log. The styles for picklog and pickgame are in index.html.
+  function oneHighlight() {
+    const page = document.body.classList, sel = document.getSelection();
+    let from = null, begun = false;                        // where the mouse or finger went down; whether a highlight started since
+    const start = e => {
+      const inGame = svg.contains(e.target);
+      page.toggle('picklog', !inGame);
+      if (!inGame) page.remove('pickgame');
+    };
+    document.addEventListener('selectstart', e => { start(e); begun = true; }, true);
+    document.addEventListener('pointerdown', e => {
+      start(e);
+      from = [e.clientX, e.clientY];
+      begun = false;
+      if (!svg.contains(e.target)) return;
+      page.add('pickgame');                                // only while it is held
+      if (e.button === 0 && !e.target.closest('text') && svg.contains(sel.anchorNode)) sel.removeAllRanges();   // a press beside the words lets go of them
+    }, true);
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => page.remove('pickgame'), true);
+    // whether this click only ended a drag over some words, so it should not also press what is under it
+    return e => begun && !sel.isCollapsed && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 4;
+  }
+
   function init(svgEl, h) {
     svg = svgEl;
     handlers = h;
+    const highlighted = oneHighlight();
     logBox = document.getElementById('gamelog');
     logBox.addEventListener('click', e => {
       const line = e.target.closest('p[data-i]');
@@ -411,7 +436,7 @@ const UI = (function () {
     });
     layers.turns.addEventListener('click', e => {          // a name in the table: all that player's tanks. A tank's box: that tank.
       const at = e.target.closest && e.target.closest('.ranged');
-      if (at) toggleRanges(last[0].players.filter(p => onBoard(p) && (at.dataset.owner ? Rules.ownerOf(p) === at.dataset.owner : p.id === at.dataset.tank)));
+      if (at && !highlighted(e)) toggleRanges(last[0].players.filter(p => onBoard(p) && (at.dataset.owner ? Rules.ownerOf(p) === at.dataset.owner : p.id === at.dataset.tank)));
     });
     layers.actions.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-btn]');

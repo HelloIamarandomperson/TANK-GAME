@@ -84,7 +84,12 @@
     body.playing #stage { display: block; }
     body.playing #lobby { display: none; }
     body.small #stage { margin: 0 auto; }   /* small screens: ui.js sets its size, and the page scrolls */
-    #stage text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; }
+    #stage text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; user-select: text; -webkit-user-select: text; }
+    /* Words can be highlighted and copied, squares and tanks can't. Not in the moves menu or on the log's panel,
+       and not while something in the log is being highlighted: see oneHighlight in ui.js. */
+    #r-actions text, #r-log text, body.picklog #stage text { user-select: none; -webkit-user-select: none; }
+    body.pickgame #gamelog { user-select: none; -webkit-user-select: none; }
+    #stage ::selection { background: #1a73e8; color: #fff; fill: #fff; }   /* readable on every tank colour, light and dark */
     .panel { stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; }
     .cell { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
     .panel { fill: var(--paper); }
@@ -254,14 +259,14 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=24"></script>
-  <script src="designs.js?v=24"></script>
-  <script src="rules.js?v=24"></script>
-  <script src="replay.js?v=24"></script>
-  <script src="lobby.js?v=24"></script>
-  <script src="discord.js?v=24"></script>
-  <script src="ui.js?v=24"></script>
-  <script src="game.js?v=24"></script>
-  <script src="viewer.js?v=24"></script>
+  <script src="art.js?v=25"></script>
+  <script src="designs.js?v=25"></script>
+  <script src="rules.js?v=25"></script>
+  <script src="replay.js?v=25"></script>
+  <script src="lobby.js?v=25"></script>
+  <script src="discord.js?v=25"></script>
+  <script src="ui.js?v=25"></script>
+  <script src="game.js?v=25"></script>
+  <script src="viewer.js?v=25"></script>
 </body>
 </html>

@@ -32,6 +32,9 @@ Extra things:
 - **Dark mode**: the switch is at the top left of the game, and in the lobby and the replay list. It only changes your
   own screen, and this browser remembers it. Tanks keep their colours; range lines get a lighter shade so dark
   colours still show, and black stars get a light outline.
+- **Copying text**: drag over the words on the game screen (names, HP, coordinates, the rules) to highlight and copy
+  them, or press and hold on a phone. The moves menu is left out, so it never gets in the way of a turn. The log can
+  be copied as before, and one highlight never covers both.
 - **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
   for it (for a range increase, a checkerboard on the newly gained squares). Click the line again, press **Back to now**
   or Esc to return. This is only on your own screen.
