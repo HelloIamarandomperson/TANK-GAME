@@ -14,7 +14,7 @@
   // ---- a game as a small object ----
   // Player ids are left out: they identify someone's seat in the live room, which a replay has no use for.
   const compact = s => {
-    const two = Rules.rulesOf(s).tanks > 1;
+    const two = Rules.versionOf(s) > 1;
     const c = {
       v: Rules.versionOf(s), t: s.startedAt, r: s.round, u: s.turn, o: s.phase === 'over' ? 1 : 0,
       w: s.players.findIndex(p => Rules.ownerOf(p) === s.winner), d: s.deaths,
@@ -42,7 +42,7 @@
 
     const rules = Rules.RULESETS[version] || fail();
     const most = rules.seats || 4, many = most * rules.tanks;
-    const rows = list(c.p, 2 * rules.tanks, many), two = rules.tanks > 1;
+    const rows = list(c.p, 2 * rules.tanks, many), two = version > 1;
     const size = rules.torus ? int(c.z, Rules.MIN_SIZE, Rules.MAX_SIZE) : Rules.BOARD;
     const cell = v => int(v, 0, size - 1);
     if (rows.length % rules.tanks) fail();

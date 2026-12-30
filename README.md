@@ -77,7 +77,8 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 - Players place their tanks first, one tank per turn, on any empty square outside the grey centre, even right
   beside an opponent. The first round's order is drawn at random, and the rest follows a **hydra draft**, so that
   going first or last evens out: with four players, A B C D, then D C B A, then D C B A.
-  (The full hydra cycle is a snake, a reverse snake, inside out, outside in. Three tanks use the first three rounds.
+  (The full hydra cycle is a snake, a reverse snake, inside out, outside in. Three tanks use the first three rounds;
+  the order works for any number of tanks and players.
   It comes from Matt Parker's Stand-up Maths, [written up here](https://gametek.substack.com/p/hail-hydra).)
 - The turn order is drawn at random too, and shown only once every tank is down.
 
