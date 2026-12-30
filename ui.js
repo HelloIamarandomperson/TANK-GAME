@@ -381,12 +381,15 @@ const UI = (function () {
     };
     document.addEventListener('selectstart', e => { start(e); begun = true; }, true);
     document.addEventListener('pointerdown', e => {
+      if (e.button) return;                                // a right click is for Copy: leave the highlight as it is
       start(e);
       from = [e.clientX, e.clientY];
       begun = false;
       if (!svg.contains(e.target)) return;
       page.add('pickgame');                                // only while it is held
-      if (e.button === 0 && !e.target.closest('text') && svg.contains(sel.anchorNode)) sel.removeAllRanges();   // a press beside the words lets go of them
+      // a press beside the words lets go of them, and any press in the game lets go of a Select all
+      const held = sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (held && held.intersectsNode(svg) && !(e.target.closest('text') && svg.contains(held.commonAncestorContainer))) sel.removeAllRanges();
     }, true);
     for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => page.remove('pickgame'), true);
     // whether this click only ended a drag over some words, so it should not also press what is under it
