@@ -149,6 +149,19 @@
         <p><label for="nameInput">Your name</label></p>
         <div class="row">
           <input id="nameInput" maxlength="10" autocomplete="off" placeholder="Name">
+          <script>
+            // No name wider than ten m's, so one very wide character can't fill the screen. Measured in one fixed
+            // font, not the box's own, so larger text on a phone doesn't shorten names.
+            (() => {
+              const input = document.getElementById('nameInput'), pen = document.createElement('canvas').getContext('2d');
+              pen.font = '18px Arial, "Liberation Sans", Helvetica, sans-serif';
+              input.addEventListener('input', () => {
+                const letters = Array.from(input.value);          // whole characters: never leaves half an emoji
+                while (pen.measureText(letters.join('')).width > 160) letters.pop();
+                if (letters.join('') !== input.value) input.value = letters.join('');
+              });
+            })();
+          </script>
           <button id="joinBtn">Join</button>
         </div>
       </div>
@@ -261,14 +274,14 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=26"></script>
-  <script src="designs.js?v=26"></script>
-  <script src="rules.js?v=26"></script>
-  <script src="replay.js?v=26"></script>
-  <script src="lobby.js?v=26"></script>
-  <script src="discord.js?v=26"></script>
-  <script src="ui.js?v=26"></script>
-  <script src="game.js?v=26"></script>
-  <script src="viewer.js?v=26"></script>
+  <script src="art.js?v=27"></script>
+  <script src="designs.js?v=27"></script>
+  <script src="rules.js?v=27"></script>
+  <script src="replay.js?v=27"></script>
+  <script src="lobby.js?v=27"></script>
+  <script src="discord.js?v=27"></script>
+  <script src="ui.js?v=27"></script>
+  <script src="game.js?v=27"></script>
+  <script src="viewer.js?v=27"></script>
 </body>
 </html>
