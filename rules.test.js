@@ -790,4 +790,53 @@ test('v4: one tank a turn, #1 then #2 then #3, by whoever is up', () => {
   assert.deepEqual([back.phase, R.placerOf(back), back.placeOrder], ['placing', 'p0', s.placeOrder]);
 });
 
+// The number of tanks can change in a later version, so the draft must work for any. Try others by lending
+// version 4 a different number.
+const withTanks = (tanks, fn) => {
+  const was = R.RULESETS[4].tanks;
+  R.RULESETS[4].tanks = tanks;
+  try { return fn(); } finally { R.RULESETS[4].tanks = was; }
+};
+
+test('v4: a whole set-up follows the hydra draft with 1 to 8 tanks and 2 to 8 players', () => {
+  // the six rounds of the cycle, written out for each number of players
+  const cycle = {
+    2: 'AB BA BA AB BA AB', 3: 'ABC CBA CBA ABC BCA ACB', 4: 'ABCD DCBA DCBA ABCD CBDA ADBC',
+    5: 'ABCDE EDCBA EDCBA ABCDE CDBEA AEBDC', 6: 'ABCDEF FEDCBA FEDCBA ABCDEF DCEBFA AFBECD',
+    7: 'ABCDEFG GFEDCBA GFEDCBA ABCDEFG DECFBGA AGBFCED', 8: 'ABCDEFGH HGFEDCBA HGFEDCBA ABCDEFGH EDFCGBHA AHBGCFDE'
+  };
+  for (let n = 2; n <= 8; n++) {
+    const rounds = cycle[n].split(' ');
+    for (let tanks = 1; tanks <= 8; tanks++) {
+      withTanks(tanks, () => {
+        let s = v4(n), seen = '';
+        while (s.phase === 'placing') {
+          const by = R.placerOf(s), c = R.placeTargets(s)[0], before = s.players.filter(p => p.x !== null).length;
+          seen += 'ABCDEFGH'[by.slice(1)];
+          s = act(s, by, 'place', { cells: [c] });
+          const put = s.players.find(p => p.x === c.x && p.y === c.y);
+          assert.deepEqual([put.owner, put.num], [by, Math.floor(before / n) + 1]);        // #1 in the first round, #2 in the next...
+        }
+        assert.equal(seen, Array.from({ length: tanks }, (_, i) => rounds[i % 6]).join(''));
+        assert.equal(s.players.filter(p => p.x !== null).length, n * tanks);
+        assert.deepEqual([s.turn, s.round], [0, 1]);
+        const half = R.rewind(s, Math.floor(n * tanks / 2));                              // looking back part way
+        assert.equal(half.players.filter(p => p.x !== null).length, Math.floor(n * tanks / 2) + 1);
+      });
+    }
+  }
+});
+
+test('v4: with one tank each, blue stars, detonating and going out still work', () => {
+  withTanks(1, () => {
+    let s = v4(2);
+    for (const at of [[0, 0], [1, 0]]) s = act(s, R.placerOf(s), 'place', { cells: cells(at) });
+    assert.deepEqual(s.players.map(p => [p.id, p.owner, p.num, p.blue]), [['p0/1', 'p0', 1, 0], ['p1/1', 'p1', 1, 0]]);
+    s = act(s, 'p0/1', 'trade', { target: 'p1/1' });
+    assert.equal(R.byId(s, 'p1/1').blue, 1);
+    s = act(s, 'p0/1', 'detonate');
+    assert.deepEqual([s.phase, s.winner, R.byId(s, 'p1/1').hp], ['over', 'p1', 2]);
+  });
+});
+
 console.log(`\n${passed} passed`);

@@ -22,7 +22,7 @@
     }
     if (state.phase === 'placing') {
       const next = state.players.find(p => (p.owner || p.id) === state.placeOrder[state.placing]);
-      const all = state.placeOrder.filter(id => id === (next.owner || next.id)).length === 1;     // version 3: all at once
+      const all = state.v === 3;                 // version 3: all at once
       return `**${plain(next.name)}**, it is your turn to place ${all ? 'your tanks' : 'a tank'}, ${where}`;
     }
     const p = state.players[state.turn];

@@ -207,4 +207,21 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   same.deepEqual(back.players.map(p => [p.x, p.y, p.range]), s.players.map(p => [p.x, p.y, p.range]));
   same.equal(V.rewind(back, 4).players.filter(p => p.x !== null).length, 5);
   console.log('ok   version 4 replay: tanks placed one at a time in a hydra draft');
+
+  // replay codes with other numbers of tanks, half way through the set-up and after it
+  for (const [people, tanks] of [[2, 1], [5, 6], [8, 8]]) {
+    V.RULESETS[4].tanks = tanks;
+    try {
+      s = V.createGame(Array.from({ length: people }, (_, i) => ({ id: 'x' + i, name: 'x' + i })), 5, 4);
+      const half = Math.floor(people * tanks / 2);
+      for (let i = 0; i < half; i++) put();
+      back = P.expand(JSON.parse(JSON.stringify(P.compact(s))));
+      same.deepEqual([back.phase, back.placing, V.placerOf(back).slice(1) - 1], ['placing', half, +V.placerOf(s).slice(1)]);
+      while (s.phase === 'placing') put();
+      back = P.expand(JSON.parse(JSON.stringify(P.compact(s))));
+      same.deepEqual(back.players.map(p => [p.x, p.y, p.num]), s.players.map(p => [p.x, p.y, p.num]));
+      same.equal(V.rewind(back, half).players.filter(p => p.x !== null).length, half + 1);
+    } finally { V.RULESETS[4].tanks = 3; }
+  }
+  console.log('ok   version 4 replay: also with 1, 6 or 8 tanks each');
 })().catch(e => { console.error(e); process.exit(1); });

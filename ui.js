@@ -14,7 +14,6 @@ const UI = (function () {
   const FONT = 38.5;
   // Colours are the names set in index.html, so they follow dark mode by themselves.
   const BLUE_STAR = 'var(--bluestar)', BLACK_STAR = 'var(--blackstar)', INK = 'var(--ink)', PAPER = 'var(--paper)', RED = 'var(--red)';
-  const NUMBERS = ['#1', '#2', '#3'];                        // a player's tanks
 
   const OUTLINE = 'stroke="var(--ink)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -115,7 +114,7 @@ const UI = (function () {
     for (const rec of tankEls.values()) rec.g.remove();     // redrawn in place, not slid across the board
     tankEls.clear();
   }
-  const tankName = p => (p.num ? `${p.name} ${NUMBERS[p.num - 1]}` : p.name);
+  const tankName = p => (p.num ? `${p.name} #${p.num}` : p.name);
 
   // Put text on the clipboard. If the browser refuses, show it in a box to copy by hand. Resolves to true if copied.
   function copyText(value) {
@@ -275,11 +274,13 @@ const UI = (function () {
   const ruleHead = (y, str) => text(165, y, 54, str, ' font-weight="bold"');
 
   let hydra = false;              // whether tanks are placed one at a time
+  let each = 2;                   // tanks per player
   let v3 = false;                 // which version's wording the pages use
   const RULE_PAGES = {
     turn: () =>
       ruleHead(1100, 'One tank at a time') +
-      ruleLines(165, 1175, [v3 ? 'All #1 tanks go, then #2, then #3.' : 'All #1 tanks go, then all #2 tanks.']) +
+      ruleLines(165, 1175, [each === 1 ? 'Each player’s tank goes in turn.' : each === 2 ? 'All #1 tanks go, then all #2 tanks.'
+        : each === 3 ? 'All #1 tanks go, then #2, then #3.' : `All #1 tanks go, then #2, up to #${each}.`]) +
       ruleHead(1325, 'Gain stars when your turn starts') +
       ruleStars(1, 165, 1410) + text(280, 1410, 44, 'outside the grey centre') +
       ruleStars(2, 165, 1485) + text(280, 1485, 44, v3 ? 'in the grey centre, until round 8' : 'in the grey centre') +
@@ -324,8 +325,8 @@ const UI = (function () {
     },
     win: () =>
       ruleHead(1100, 'Be the last player with a tank') +
-      ruleLines(165, 1190, hydra ? ['First, place 3 tanks, one per turn.', 'Each has 3 HP and a range of 2.'] : v3 ? ['You place your 3 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
-      ruleLines(165, 1365, ['A tank at 0 HP is out.', v3 ? 'Lose all 3 and you are out.' : 'Lose both and you are out.']) +
+      ruleLines(165, 1190, hydra ? [each > 1 ? `First, place ${each} tanks, one per turn.` : 'First, place your tank.', each > 1 ? 'Each has 3 HP and a range of 2.' : 'It has 3 HP and a range of 2.'] : v3 ? ['You place your 3 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
+      ruleLines(165, 1365, ['A tank at 0 HP is out.', each > 2 ? `Lose all ${each} and you are out.` : each > 1 ? 'Lose both and you are out.' : 'Lose yours and you are out.']) +
       ruleLines(165, 1540, ['If one blast destroys every tank left,', 'the game is a draw.']) +
       text(165, 1910, 34, 'Based on the game by Luke Muscat and Joe Gatling.', ' fill="var(--grey6)"')
   };
@@ -335,6 +336,7 @@ const UI = (function () {
   function rulesMarkup2(version) {
     v3 = version > 2;
     hydra = !!Rules.RULESETS[version].hydra;
+    each = Rules.RULESETS[version].tanks;
     const top = rulesTop;
     let s = `<rect class="panel" x="113" y="${top}" width="1375" height="${BOTTOM - top}"/>`;
     RULE_TABS.forEach(([id, label], i) => {
@@ -462,7 +464,7 @@ const UI = (function () {
   // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
   const TABLE = { x: 608, y: BY };
   // the widths of the name column and of each tank's column: narrower with 3 tanks, to stay left of the board
-  const COLUMNS = { 2: { nameWide: 260, cellWide: 310 }, 3: { nameWide: 220, cellWide: 220 } };
+  const columnsFor = tanks => { const nameWide = tanks < 3 ? 260 : 220; return { nameWide, cellWide: (880 - nameWide) / tanks }; };
   // head / row: heights. star: its width. top / second: the two star lines. base: the HP and range line. font: its size.
   // The black stars start as far below the cell's top as the HP line ends above its bottom.
   // Past 4 players: shorter rows, and from 7 all of a tank's stars share one line (compact).
@@ -480,7 +482,7 @@ const UI = (function () {
     const players = Rules.rosterOf(state);
     return state.phase === 'placing' ? [...new Set(state.placeOrder)].map(id => players.find(p => p.id === id)) : players;
   };
-  const sizesOf = state => Object.assign({}, SIZES[Rules.rosterOf(state).length] || SIZES[4], COLUMNS[Rules.rulesOf(state).tanks]);
+  const sizesOf = state => Object.assign({}, SIZES[Rules.rosterOf(state).length] || SIZES[4], columnsFor(Rules.rulesOf(state).tanks));
   const tableBottom = state => TABLE.y + sizesOf(state).head + Rules.rosterOf(state).length * sizesOf(state).row;
 
   // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
@@ -533,7 +535,7 @@ const UI = (function () {
 
   function tankCell(tank, x, y, current, z) {
     const T = TABLE, col = look(tank.color), waiting = tank.x === null;
-    const word = str => text(x + z.cellWide / 2, y + z.row / 2 + z.font * 0.4, z.font * 1.2, str, ' text-anchor="middle" fill="var(--grey8)"');
+    const word = str => text(x + z.cellWide / 2, y + z.row / 2 + z.font * 0.4, Math.min(z.font * 1.2, (z.cellWide - 12) / 4.9), str, ' text-anchor="middle" fill="var(--grey8)"');
     return `<g data-tank="${esc(tank.id)}" class="${current ? 'current' : ''}${onBoard(tank) ? ' ranged' : ''}">` +
       `<title>${esc(tankName(tank))}: ${waiting ? 'not placed yet' : tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}. ${rangeTip([tank])}` : 'destroyed'}</title>` +
       `<rect x="${x}" y="${y}" width="${z.cellWide}" height="${z.row}" ` +
@@ -553,7 +555,7 @@ const UI = (function () {
     let s = '';
     for (let n = 1; n <= Rules.rulesOf(state).tanks; n++) {
       s += box(column(n), T.y, z.cellWide, z.head) +
-        `<g transform="translate(${column(n) + z.cellWide / 2} ${T.y + z.head / 2}) scale(${Math.min(1, (z.head - 12) / 110)})">` +
+        `<g transform="translate(${column(n) + z.cellWide / 2} ${T.y + z.head / 2}) scale(${Math.min(1, (z.head - 12) / 110, (z.cellWide - 12) / 112)})">` +
         `<title>Tank #${n}</title>${tankInner(mine.color, n, 180)}</g>`;
     }
     let chosen = '';                                  // drawn last, so its border stays on top
@@ -583,7 +585,7 @@ const UI = (function () {
   }
 
   function turnsMarkup(state, ctx) {
-    if (Rules.rulesOf(state).tanks > 1) return tankTable(state, ctx);
+    if (Rules.versionOf(state) > 1) return tankTable(state, ctx);
     let s = `<rect class="panel" x="614" y="${BY}" width="730" height="${822 - BY}"/>` +
       text(705, 160, FONT + 0.5, 'Available Turns') +
       text(1070, 194, 30.5, 'Action Point');
@@ -856,7 +858,7 @@ const UI = (function () {
     const act = ctx.canAct && cur && cur.alive && state.phase === 'playing';
     const canShoot = act && ap > 0 && Rules.shootTargets(state, cur.id).some(t => !state.shot.includes(t.id));
     const canTrade = act && ap > 0 && Rules.giveTargets(state, cur.id).some(t => !Rules.tradeProblem(state, cur, t));
-    const two = Rules.rulesOf(state).tanks > 1;
+    const two = Rules.versionOf(state) > 1;
     return [
       { id: 'move', label: 'Move', note: 'up to 2 spaces', cost: '1 AP', on: act && ap > 0 },
       { id: 'shoot', label: 'Shoot', note: 'an opponent in range, -1 HP', cost: '1 AP', on: canShoot },
@@ -1205,7 +1207,7 @@ const UI = (function () {
     setView(state, ctx);
 
     const version = Rules.versionOf(state);
-    if (Rules.rulesOf(state).tanks > 1) rulesTop = tableBottom(state) + GAP;
+    if (version > 1) rulesTop = tableBottom(state) + GAP;
     if (rulesShown !== `${version}:${rulesTop}`) {
       rulesShown = `${version}:${rulesTop}`;
       layers.rulesbox.innerHTML = rulesMarkup(version);
