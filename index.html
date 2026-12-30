@@ -4,31 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tank Tactics</title>
+  <script>   // before anything is drawn, so a dark page never flashes white first (the switch is in ui.js)
+    try { if (localStorage.getItem('tank_theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) { /* light */ }
+  </script>
   <style>
-    html, body { margin: 0; height: 100%; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; }
+    /* Every colour that changes between light and dark. greyN is the light page's #NNN. */
+    :root {
+      --paper: #fff; --ink: #000; --tankline: #000; --grid: #000; --centre: #d9d9d9; --hi: #ffff00; --hover: .94;
+      --veil: rgba(255, 255, 255, .8); --tag: rgba(255, 255, 255, .85);
+      --blackstar: #000; --starline: none; --bluestar: #1a73e8; --red: #e00000; --warn: #b00; --dot: #222;
+      --grey5: #555; --grey6: #666; --grey7: #777; --grey8: #888; --grey9: #999; --greya: #aaa; --greyb: #bbb; --greyc: #ccc; --greyd: #ddd; --greye: #eee;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --paper: #1b1d21; --ink: #e9ebee; --tankline: #757b86; --grid: #5d636d; --centre: #43474f; --hi: #5c5000; --hover: 1.5;
+      --veil: rgba(0, 0, 0, .65); --tag: rgba(27, 29, 33, .85);
+      --blackstar: #000; --starline: #e9ebee; --bluestar: #5aa9ff; --red: #ff5c5c; --warn: #ff8080; --dot: #e9ebee;
+      --grey5: #a9aeb7; --grey6: #a9aeb7; --grey7: #a0a5ae; --grey8: #9298a2; --grey9: #737985; --greya: #6b717c; --greyb: #4a4f58; --greyc: #4a4f58; --greyd: #3a3e46; --greye: #30343b;
+    }
+    /* said outright, not left to how each browser colours links and form fields in the dark */
+    :root[data-theme="dark"] a { color: var(--bluestar); }
+    :root[data-theme="dark"] button:not(:disabled), :root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { color: var(--ink); }
+    html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
 
     /* ---- lobby + dialogs (plain white boxes with a thin black outline, like the board panels) ---- */
     #lobby, .overlay { align-items: center; justify-content: center; height: 100%; }
     #lobby { display: flex; }
-    .overlay { position: fixed; inset: 0; display: flex; background: rgba(255, 255, 255, .8); }
+    .overlay { position: fixed; inset: 0; display: flex; background: var(--veil); }
     [hidden] { display: none !important; }
     #claimList button, #seatPickList button { display: flex; align-items: center; gap: 12px; width: 100%; margin: 6px 0; text-align: left; }
     #claimList .tag, #seatPickList .tag { padding: 2px 8px; }
-    #claimList em, #seatPickList em { color: #666; font-size: 15px; margin-left: auto; }
-    .box { width: min(560px, 92vw); box-sizing: border-box; border: 1px solid #000; background: #fff; padding: 28px 32px; }
+    #claimList em, #seatPickList em { color: var(--grey6); font-size: 15px; margin-left: auto; }
+    .box { width: min(560px, 92vw); box-sizing: border-box; border: 1px solid var(--ink); background: var(--paper); padding: 28px 32px; }
     .box h1, .box h2 { margin: 0 0 8px; }
     .box p { margin: 10px 0; }
-    .box input { font: inherit; font-size: 18px; padding: 8px 10px; border: 1px solid #000; background: #fff; box-sizing: border-box; }
+    .box input { font: inherit; font-size: 18px; padding: 8px 10px; border: 1px solid var(--ink); background: var(--paper); box-sizing: border-box; }
     .row { display: flex; gap: 8px; }
     .row input { flex: 1; min-width: 0; }
     #hookInput, #hookEdit { width: 100%; }
-    button { font: inherit; font-size: 18px; padding: 8px 16px; border: 1px solid #000; background: #fff; cursor: pointer; }
-    button:hover:not(:disabled) { background: #ffff00; }
-    button:disabled { color: #999; border-color: #999; cursor: default; }
+    button { font: inherit; font-size: 18px; padding: 8px 16px; border: 1px solid var(--ink); background: var(--paper); cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--hi); }
+    button:disabled { color: var(--grey9); border-color: var(--grey9); cursor: default; }
     .picks { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 4px; }
     .picks button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 100px; padding: 8px 10px; font-size: 15px; }
-    .picks button.sel { background: #ffff00; }
-    .picks button:disabled { color: #666; border-color: #bbb; }
+    .picks button.sel { background: var(--hi); }
+    .picks button:disabled { color: var(--grey6); border-color: var(--greyb); }
     .picks button:disabled svg { opacity: .35; }
     #lobby .box, #design .box { max-height: 96vh; overflow-y: auto; }
     #lobby .picks button { min-width: 84px; }
@@ -37,7 +57,7 @@
     #designTank { display: flex; justify-content: center; align-items: center; gap: 20px; }
     #designTank .tag { padding: 2px 8px; }
     #wheel { position: relative; width: min(280px, 70vw); aspect-ratio: 1; margin: 14px auto 18px; cursor: crosshair; touch-action: none; user-select: none; }
-    #wheelColours { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px #000;
+    #wheelColours { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px var(--tankline);
       background: radial-gradient(circle closest-side, #fff, rgba(255, 255, 255, 0)), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
     #wheelKnob, .mark { position: absolute; box-sizing: border-box; transform: translate(-50%, -50%); border-radius: 50%; }
     #wheelKnob { width: 26px; height: 26px; border: 4px solid #fff; box-shadow: 0 0 0 1px #000; }
@@ -45,61 +65,63 @@
     .zone { position: absolute; box-sizing: border-box; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
       border: 2px dashed #000; background: rgba(255, 255, 255, .45); cursor: not-allowed; }
     .mark em { position: absolute; left: 50%; top: 15px; transform: translateX(-50%); font-style: normal; font-size: 12px; white-space: nowrap;
-      background: rgba(255, 255, 255, .85); padding: 0 3px; }
-    #designShade { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 4px 0; border: 1px solid #000; }
-    #designShade::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 36px; background: #fff; border: 1px solid #000; cursor: pointer; }
-    #designShade::-moz-range-thumb { width: 14px; height: 36px; background: #fff; border: 1px solid #000; border-radius: 0; cursor: pointer; }
+      background: var(--tag); padding: 0 3px; }
+    #designShade { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 4px 0; border: 1px solid var(--ink); }
+    #designShade::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 36px; background: var(--paper); border: 1px solid var(--ink); cursor: pointer; }
+    #designShade::-moz-range-thumb { width: 14px; height: 36px; background: var(--paper); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; }
     #roster { list-style: none; padding: 0; margin: 16px 0; }
     #roster li { display: flex; align-items: center; gap: 12px; padding: 4px 0; font-size: 20px; }
     #roster .tag { padding: 2px 8px; }
-    #roster em { color: #666; font-size: 15px; }
+    #roster em { color: var(--grey6); font-size: 15px; }
     #roster .remove { margin-left: auto; font-size: 14px; padding: 2px 10px; }
-    #lobbyMsg { color: #b00; min-height: 1.2em; }
-    #lobbyWarn { color: #b00; }
-    .hint { color: #555; }
+    #lobbyMsg { color: var(--warn); min-height: 1.2em; }
+    #lobbyWarn { color: var(--warn); }
+    .themeBtn { float: right; font-size: 15px; padding: 5px 10px; }
+    .hint { color: var(--grey5); }
 
     /* ---- game stage ---- */
-    #stage { display: none; width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; }
+    #stage { display: none; fill: var(--ink); width: 100vw; height: 100vh; user-select: none; -webkit-user-select: none; }
     body.playing #stage { display: block; }
     body.playing #lobby { display: none; }
     body.small #stage { margin: 0 auto; }   /* small screens: ui.js sets its size, and the page scrolls */
     #stage text { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; }
-    .panel, .cell { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; }
-    .panel { fill: #fff; }
-    .btn rect { stroke: #000; stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
+    .panel { stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .cell { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+    .panel { fill: var(--paper); }
+    .btn rect { stroke: var(--ink); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
     .btn text { cursor: pointer; }
-    .btn:not(.off):hover rect { filter: brightness(.94); }
-    .btn.off rect { stroke: #aaa; cursor: default; }
-    .btn.off text { fill: #aaa; cursor: default; }
-    .hit { fill: #000; fill-opacity: 0; cursor: default; }
+    .btn:not(.off):hover rect { filter: brightness(var(--hover)); }
+    .btn.off rect { stroke: var(--greya); cursor: default; }
+    .btn.off text { fill: var(--greya); cursor: default; }
+    .hit { fill: var(--ink); fill-opacity: 0; cursor: default; }
     .hit.go, .ranged { cursor: pointer; }
     .hit.go:hover { fill-opacity: .12; }
     /* the game log: sized in board drawing units, then scaled and placed by ui.js */
     #gamelog { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow-y: auto; box-sizing: border-box;
       padding: 0 30px; font-size: 36px; line-height: 1.35; scrollbar-width: auto; }
-    #gamelog h4 { margin: 18px 0 6px; font-size: 32px; color: #555; border-bottom: 2px solid #ccc; }
+    #gamelog h4 { margin: 18px 0 6px; font-size: 32px; color: var(--grey5); border-bottom: 2px solid var(--greyc); }
     #gamelog h4:first-child { margin-top: 0; }
     #gamelog p { margin: 4px 0; cursor: pointer; }
-    #gamelog p[data-i]:hover { background: #eee; }
-    #gamelog p.sel, #gamelog p.sel:hover { background: #ffff00; }
+    #gamelog p[data-i]:hover { background: var(--greye); }
+    #gamelog p.sel, #gamelog p.sel:hover { background: var(--hi); }
     #marks { pointer-events: none; }
     #gamelog code { font: inherit; font-family: Consolas, Menlo, monospace; }
     #gamelog i { display: inline-block; width: 24px; height: 24px; margin-right: 8px; }
     #gamelog i.after { margin: 0 0 0 8px; }
     #gamelog b.target { font-weight: normal; }
-    #gamelog .bluestar { color: #1a73e8; }
-    #gamelog .draft, #gamelog .empty { color: #777; font-style: italic; }
+    #gamelog .bluestar { color: var(--bluestar); }
+    #gamelog .draft, #gamelog .empty { color: var(--grey7); font-style: italic; }
     /* ---- replays ---- */
-    textarea { font: 14px Consolas, Menlo, monospace; width: 100%; box-sizing: border-box; border: 1px solid #000; padding: 8px; resize: vertical; word-break: break-all; }
+    textarea { font: 14px Consolas, Menlo, monospace; width: 100%; box-sizing: border-box; border: 1px solid var(--ink); padding: 8px; resize: vertical; word-break: break-all; }
     #replays .box { width: min(760px, 94vw); max-height: 94vh; overflow-y: auto; }
     #replays h3 { margin: 22px 0 6px; }
-    #replayMsg { color: #b00; min-height: 1.2em; }
+    #replayMsg { color: var(--warn); min-height: 1.2em; }
     #pastList { list-style: none; padding: 0; margin: 0; }
-    #pastList li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #ddd; }
+    #pastList li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--greyd); }
     #pastList li div { flex: 1; min-width: 0; }
     #pastList .who { display: flex; flex-wrap: wrap; gap: 4px 14px; }
     #pastList .who span { display: flex; align-items: center; gap: 4px; white-space: pre; }
-    #pastList em { display: block; color: #666; font-size: 14px; margin-top: 2px; }
+    #pastList em { display: block; color: var(--grey6); font-size: 14px; margin-top: 2px; }
     #codeBtn { align-self: flex-start; }
     .tank { transition: transform .35s ease; }
     .barrel { transition: transform .3s ease; }
@@ -108,6 +130,7 @@
 <body>
   <div id="lobby">
     <div class="box">
+      <button class="themeBtn"></button>
       <h1>Tank Tactics</h1>
       <p>Room <b id="lobbyRoom"></b></p>
 
@@ -206,6 +229,7 @@
 
   <div id="replays" class="overlay" hidden>
     <div class="box">
+      <button class="themeBtn"></button>
       <h2>Replays</h2>
       <p><label for="codeInput">Watch a replay someone sent you</label></p>
       <div class="row"><textarea id="codeInput" rows="3" placeholder="Paste the replay code here"></textarea><button id="codeBtn">Watch</button></div>
@@ -229,14 +253,14 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=22"></script>
-  <script src="designs.js?v=22"></script>
-  <script src="rules.js?v=22"></script>
-  <script src="replay.js?v=22"></script>
-  <script src="lobby.js?v=22"></script>
-  <script src="discord.js?v=22"></script>
-  <script src="ui.js?v=22"></script>
-  <script src="game.js?v=22"></script>
-  <script src="viewer.js?v=22"></script>
+  <script src="art.js?v=23"></script>
+  <script src="designs.js?v=23"></script>
+  <script src="rules.js?v=23"></script>
+  <script src="replay.js?v=23"></script>
+  <script src="lobby.js?v=23"></script>
+  <script src="discord.js?v=23"></script>
+  <script src="ui.js?v=23"></script>
+  <script src="game.js?v=23"></script>
+  <script src="viewer.js?v=23"></script>
 </body>
 </html>

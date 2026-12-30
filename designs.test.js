@@ -30,4 +30,12 @@ assert.equal(D.tooClose(h, sat + D.CLOSE + 0.01, ['#e06666']), -1);
 assert.equal(D.tooClose(h, sat, []), -1);
 const taken = ['#e06666', '#ff0000', '#ffffff'];
 for (const c of taken) assert.equal(D.tooClose(...D.nearestFree(...D.toHsv(c).slice(0, 2), taken), taken), -1);
+// dark mode: every player's line shows on the dark board, and light mode is untouched by asking for it
+for (const c of [...D.NAMES, ...['#000000', '#0a0a0a', '#1b2a8a', '#0000ff', '#ffffff', '#808080', '#660000'].map(h => D.encode(D.solid(h)))]) {
+  const light = JSON.stringify(D.look(c));
+  assert.ok(D.contrast(D.look(c, true).edge, D.DARK_BOARD) >= 4.5, c);
+  assert.ok(D.contrast('#e9ebee', D.look(c, true).pick) >= 4.5, c);      // the words in the current tank's cell
+  assert.equal(JSON.stringify(D.look(c)), light);
+}
+
 console.log('designs: all passed');
