@@ -35,6 +35,38 @@ const UI = (function () {
   let N = Rules.BOARD, CELL = ART_CELL, OX = 0, OY = 0, torus = false;
   let centred = (() => { try { return localStorage.getItem('tank_view') === 'centred'; } catch (e) { return false; } })();
   let boardShown = '';
+
+  // ---- hidden ranges ----
+  // The ids of the tanks whose range is not drawn. Only changes this screen, and is remembered for the
+  // game on it, so a new game starts with every range showing.
+  const RANGE_STORE = 'tank_ranges';
+  let hidden = new Set(), hiddenGame = null;
+
+  function loadHidden(state) {
+    if (hiddenGame === state.startedAt) return;
+    hiddenGame = state.startedAt;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(RANGE_STORE)); } catch (e) { /* nothing usable saved */ }
+    hidden = new Set(saved && saved.game === hiddenGame && Array.isArray(saved.hidden) ? saved.hidden : []);
+  }
+
+  const onBoard = p => p.alive && p.x !== null;
+  const drawsRange = p => onBoard(p) && !hidden.has(p.id);
+
+  // Hide these tanks' ranges if they all show, otherwise show them all.
+  function toggleRanges(tanks) {
+    if (!tanks.length) return;
+    const hide = !tanks.some(p => hidden.has(p.id));
+    for (const p of tanks) { if (hide) hidden.add(p.id); else hidden.delete(p.id); }
+    if (!last[1].replay) {                                 // a replay must not overwrite the choice for a game in play
+      try { localStorage.setItem(RANGE_STORE, JSON.stringify({ game: hiddenGame, hidden: [...hidden] })); } catch (e) { /* not remembered */ }
+    }
+    render(last[0], last[1]);
+  }
+
+  // Clicking a tank on the board only changes its range when the click has no other job: while you place
+  // your tanks, or have picked Move, Shoot or Give, it goes to the game instead.
+  const boardClickFree = (state, ctx) => !ctx.canAct || (state.phase !== 'placing' && !ctx.mode);
   const wrap = v => ((v % N) + N) % N;
   const sx = x => wrap(x - OX), sy = y => wrap(y - OY);    // screen column and row of a board square
   const left = x => BX + sx(x) * CELL, top = y => BY + sy(y) * CELL;
@@ -331,7 +363,14 @@ const UI = (function () {
     });
     layers.hits.addEventListener('click', e => {
       const t = e.target;
-      if (t.dataset && t.dataset.x !== undefined) handlers.onCell(+t.dataset.x, +t.dataset.y);
+      if (!t.dataset || t.dataset.x === undefined) return;
+      const x = +t.dataset.x, y = +t.dataset.y, tank = last && last[0].players.find(p => onBoard(p) && p.x === x && p.y === y);
+      if (tank && boardClickFree(last[0], last[1])) toggleRanges([tank]);
+      else handlers.onCell(x, y);
+    });
+    layers.turns.addEventListener('click', e => {          // a name in the table: all that player's tanks. A tank's box: that tank.
+      const at = e.target.closest && e.target.closest('.ranged');
+      if (at) toggleRanges(last[0].players.filter(p => onBoard(p) && (at.dataset.owner ? Rules.ownerOf(p) === at.dataset.owner : p.id === at.dataset.tank)));
     });
     layers.actions.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-btn]');
@@ -344,6 +383,7 @@ const UI = (function () {
     layers.info.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('[data-btn]');
       if (!b || b.classList.contains('off')) return;
+      if (b.dataset.btn === 'ranges') { toggleRanges(last[0].players.filter(p => p.alive)); return; }
       if (b.dataset.btn !== 'view') { handlers.onButton(b.dataset.btn); return; }
       centred = !centred;                                  // only changes this screen
       try { localStorage.setItem('tank_view', centred ? 'centred' : 'standard'); } catch (e) { /* not remembered */ }
@@ -430,15 +470,32 @@ const UI = (function () {
     return s;
   }
 
+  // A small diamond: filled in the tank's colour while its range is drawn, crossed out while it is hidden.
+  function rangeMark(tank, cx, cy, r) {
+    const off = hidden.has(tank.id), ink = off ? '#777' : Designs.look(tank.color).edge;
+    return `<path d="M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z" fill="${off ? '#fff' : ink}" stroke="${ink}" stroke-width="4"/>` +
+      (off ? `<path d="M${cx - r} ${cy + r}L${cx + r} ${cy - r}" stroke="${ink}" stroke-width="4"/>` : '');
+  }
+  const rangeTip = tanks => `Click to ${tanks.some(p => hidden.has(p.id)) ? 'show' : 'hide'} ${tanks.length > 1 ? 'both ranges' : 'its range'}`;
+
+  // HP and range with the diamond after them, centred in the cell together and made smaller if they would not fit.
+  function cellStats(tank, x, y, z) {
+    const words = tank.range > 9 ? 7.05 : 6.35, mark = 0.42;                  // widths, in font sizes
+    const wide = words + 0.25 + 2 * mark, font = Math.min(z.font, (TABLE.cell - 30) / wide);
+    const start = x + (TABLE.cell - wide * font) / 2;
+    return text(start + words * font / 2, y + z.base, font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve" text-anchor="middle"') +
+      rangeMark(tank, start + (words + 0.25 + mark) * font, y + z.base - font * 0.36, font * mark);
+  }
+
   function tankCell(tank, x, y, current, z) {
     const T = TABLE, col = Designs.look(tank.color), waiting = tank.x === null;
     const word = str => text(x + T.cell / 2, y + z.row / 2 + z.font * 0.4, z.font * 1.2, str, ' text-anchor="middle" fill="#888"');
-    return `<g data-tank="${esc(tank.id)}"${current ? ' class="current"' : ''}>` +
-      `<title>${esc(tankName(tank))}: ${waiting ? 'not placed yet' : tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}` : 'destroyed'}</title>` +
+    return `<g data-tank="${esc(tank.id)}" class="${current ? 'current' : ''}${onBoard(tank) ? ' ranged' : ''}">` +
+      `<title>${esc(tankName(tank))}: ${waiting ? 'not placed yet' : tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}. ${rangeTip([tank])}` : 'destroyed'}</title>` +
       `<rect x="${x}" y="${y}" width="${T.cell}" height="${z.row}" ` +
       (current ? `fill="${col.pick}" stroke="${col.line}" stroke-width="7"/>` : `fill="#fff" ${OUTLINE}/>`) +
       (waiting ? word('not placed') : tank.alive ? cellStars(tank, x, y, z) +
-        text(x + T.cell / 2, y + z.base, z.font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve" text-anchor="middle"')
+        cellStats(tank, x, y, z)
         : word('destroyed')) +
       `</g>`;
   }
@@ -462,13 +519,16 @@ const UI = (function () {
       const place = tanks.every(p => !p.alive) || state.phase === 'over' ? Rules.placement(state, player.id) : null;
       const col = Designs.look(player.color), tall = Math.min(62, z.row - 40);
       const note = place ? Rules.ordinal(place) : '';
-      s += box(T.x, y, T.name, z.row) +
+      const ranged = tanks.filter(onBoard);
+      s += `<g${ranged.length ? ` class="ranged" data-owner="${esc(player.id)}"` : ''}>` +
+        (ranged.length ? `<title>${esc(player.name)}. ${rangeTip(ranged)}</title>` : '') +
+        box(T.x, y, T.name, z.row) +
         (player.id === placer ? `<rect x="${T.x + 4}" y="${y + 4}" width="${T.name - 8}" height="${z.row - 8}" fill="none" stroke="${col.line}" stroke-width="8"/>` : '') +
         `<g${tanks.some(p => p.alive) ? '' : ' opacity=".4"'}>` +
         `<rect x="${T.x + 12}" y="${middle - tall / 2}" width="150" height="${tall}" fill="${col.name}"/>` +
         `<text class="tagtxt" data-max="${T.name - 36}" data-center="${centre}" x="${T.x + 18}" y="${middle + z.name * 0.35}" font-size="${z.name}" fill="${col.text}">${esc(player.name)}</text>` +
         text(centre, Math.min(middle + 70, y + z.row - 6), Math.min(34, z.row * 0.2), note, ' text-anchor="middle"') +
-        `</g>`;
+        `</g></g>`;
       for (const t of tanks) {
         const cell = tankCell(t, column(t.num), y, t === cur, z);
         if (t === cur) chosen = cell;
@@ -485,10 +545,13 @@ const UI = (function () {
       text(1070, 194, 30.5, 'Action Point');
     state.players.forEach((p, i) => {
       const y = 218 + i * 144, col = Designs.look(p.color);
-      s += `<g${p.alive ? '' : ' opacity=".4"'}>` +
+      s += `<g${p.alive ? ` class="ranged" data-tank="${esc(p.id)}"` : ' opacity=".4"'}>` +
+        (p.alive ? `<title>${esc(p.name)}. ${rangeTip([p])}</title>` : '') +
+        `<rect x="700" y="${y - 6}" width="630" height="104" fill="#fff"/>` +                 // so the whole row takes the click
         `<rect x="705" y="${y}" width="150" height="48" fill="${col.edge}" fill-opacity="${TINT}"/>` +
         `<text class="tagtxt" x="711" y="${y + 38}" font-size="${FONT}">${esc(p.name)}</text>` +
         `<text class="rank" x="880" y="${y + 38}" font-size="${FONT}">${Rules.placement(state, p.id) ? Rules.ordinal(Rules.placement(state, p.id)) : ''}</text>` +
+        (p.alive ? rangeMark(p, 1078, y + 70, 14) : '') +
         text(708, y + 84, FONT, `HP = ${p.hp}  Range = ${p.range}`) +
         apStars(p.ap, 1105, y + 3) +
         `</g>`;
@@ -537,10 +600,15 @@ const UI = (function () {
         `fill="none" stroke="#000" stroke-width="${5 * LW * k}" stroke-dasharray="18 12" rx="6"/>`;
     }
     layers.hl.innerHTML = s;
-    for (const r of layers.hits.children) r.classList.toggle('go', go.has(r.dataset.x + ',' + r.dataset.y));
+    const free = new Set(boardClickFree(state, ctx) ? state.players.filter(onBoard).map(p => p.x + ',' + p.y) : []);
+    for (const r of layers.hits.children) {
+      const at = r.dataset.x + ',' + r.dataset.y;
+      r.classList.toggle('go', go.has(at));
+      r.classList.toggle('ranged', free.has(at));          // clicking this tank shows or hides its range
+    }
   }
 
-  // The edge of every living player's range, as a line in their bright colour, wide enough to cover the black grid line, drawn exactly on the grid
+  // The edge of every range that shows, as a line in their bright colour, wide enough to cover the black grid line, drawn exactly on the grid
   // lines. An edge that several players share is split into alternating dashes of their colours, so none
   // hides another. Board borders are left alone.
   function rangesMarkup(state) {
@@ -551,7 +619,7 @@ const UI = (function () {
       edges.get(key).push(color);
     };
     for (const p of state.players) {
-      if (!p.alive || p.x === null) continue;
+      if (!drawsRange(p)) continue;
       // i, j are screen squares; on a board that wraps, the one past an edge is on the far side
       const inside = (i, j) => (torus || Rules.inBounds(i, j, N)) && Rules.gap(state, p, { x: wrap(i + OX), y: wrap(j + OY) }) <= p.range;
       const color = Designs.look(p.color).edge;
@@ -582,12 +650,12 @@ const UI = (function () {
     return paths(solid, 'square') + paths(dashed, 'butt');
   }
 
-  // Each living player's range, tinted lightly in their colour. See-through, so grid lines and the grey
+  // Each range that shows, tinted lightly in its player's colour. See-through, so grid lines and the grey
   // centre still show and overlapping ranges blend.
   function rangeFillMarkup(state) {
     let s = '';
     for (const p of state.players) {
-      if (!p.alive || p.x === null) continue;
+      if (!drawsRange(p)) continue;
       let d = '';
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
@@ -833,7 +901,9 @@ const UI = (function () {
   }
 
   function infoMarkup(state, ctx) {
-    if (ctx.replay) return text(113, 262, 34, '<tspan font-weight="bold">Replay</tspan>');
+    const living = state.players.filter(p => p.alive), off = living.filter(p => hidden.has(p.id)).length;
+    const ranges = ['ranges', `Ranges: ${!off ? 'all shown' : off < living.length ? 'some hidden' : 'all hidden'}`, living.length > 0];
+    if (ctx.replay) return text(113, 262, 34, '<tspan font-weight="bold">Replay</tspan>') + infoButtons([ranges]);
     const me = state.players.find(p => Rules.ownerOf(p) === ctx.myId);
     let s = text(113, 262, 34, `Room: <tspan font-weight="bold">${esc(ctx.room)}</tspan>`);
     if (me) {
@@ -847,15 +917,20 @@ const UI = (function () {
       !ctx.isLocal && ['copy', 'Copy invite link', true],
       ['past', 'Past games', true],
       me && torus && ['view', centred ? 'View: your tanks centred' : 'View: standard', true],
+      ranges,
       ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true],
       ctx.discord !== null && ctx.discord !== undefined && ['discord', ctx.discord ? 'Discord pings: on' : 'Discord pings: off', true]
     ].filter(Boolean);
-    buttons.forEach(([id, label, on], i) => {
-      const y = 360 + i * 80;
-      s += `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="113" y="${y}" width="420" height="64" fill="#fff"/>` +
-        text(323, y + 43, 30, label, ' text-anchor="middle"') + `</g>`;
-    });
-    return s;
+    return s + infoButtons(buttons);
+  }
+
+  // The buttons left of the table. Six of them end above the rules panel, even with 2 players.
+  function infoButtons(list) {
+    return list.map(([id, label, on], i) => {
+      const y = 360 + i * 71;
+      return `<g class="btn${on ? '' : ' off'}" data-btn="${id}"><rect x="113" y="${y}" width="420" height="58" fill="#fff"/>` +
+        text(323, y + 40, 30, label, ' text-anchor="middle"') + `</g>`;
+    }).join('');
   }
 
   // How many range-ups the reviewed log line stands for (back-to-back ones share a line).
@@ -1070,6 +1145,7 @@ const UI = (function () {
       for (const rec of tankEls.values()) rec.g.remove();
       tankEls.clear();
     }
+    loadHidden(state);
     const cur = state.phase === 'placing' ? null : state.players[state.turn];
     setView(state, ctx);
 

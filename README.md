@@ -23,6 +23,11 @@ Extra things:
   tries other set-ups).
 - Open each extra player in a **new tab**, not "Duplicate tab" (a duplicate shares the same player id).
 - Refreshing a tab keeps your seat. Anyone who joins after the game has started watches as a spectator.
+- **Show or hide ranges**: click a player's name in the table for both their tanks, or one tank, in the table or on
+  the board, for just that one. **Ranges** (left of the table) hides or shows them all. The diamond beside a tank's
+  range is filled while it shows and crossed out while it is hidden. On the board, a tank you click while Move, Shoot
+  or Give is picked, or while you are placing your tanks, still counts for that instead. This is only on your own
+  screen, and a reload keeps it for that game; a new game starts with every range showing.
 - **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
   for it (for a range increase, a checkerboard on the newly gained squares). Click the line again, press **Back to now**
   or Esc to return. This is only on your own screen.
