@@ -35,6 +35,7 @@ const UI = (function () {
   let N = Rules.BOARD, CELL = ART_CELL, OX = 0, OY = 0, torus = false;
   let centred = (() => { try { return localStorage.getItem('tank_view') === 'centred'; } catch (e) { return false; } })();
   let boardShown = '';
+  let viewShown = false;       // whether the View button is above the board
 
   // ---- hidden ranges ----
   // The ids of the tanks whose range is not drawn. Only changes this screen, and is remembered for the
@@ -362,13 +363,13 @@ const UI = (function () {
       `<g id="r-rules"><g id="rulesbox"></g></g>` +
       `<g id="r-board"><clipPath id="boardclip"><rect x="${BX}" y="${BY}" width="${SPAN}" height="${SPAN}"/></clipPath><g id="cells"></g><g id="coords"></g>` +
       `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
-      `<g id="hits"></g></g>` +
+      `<g id="hits"></g><g id="view"></g></g>` +
       `<g id="r-log"><rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 + RIGHT_SHIFT - BY}"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       `<g id="logbtn"></g></g>` +
       `<g id="r-actions"><g id="actions" transform="translate(0 ${RIGHT_SHIFT})"></g></g>`;
     rulesShown = boardShown = '';
-    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits', 'cells', 'coords',
+    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits', 'cells', 'coords', 'view',
       'r-top', 'r-rules', 'r-board', 'r-log', 'r-actions']) {
       layers[id] = svg.querySelector('#' + id);
     }
@@ -399,7 +400,9 @@ const UI = (function () {
       const b = e.target.closest && e.target.closest('[data-btn]');
       if (!b || b.classList.contains('off')) return;
       if (b.dataset.btn === 'ranges') { toggleRanges(last[0].players.filter(p => p.alive)); return; }
-      if (b.dataset.btn !== 'view') { handlers.onButton(b.dataset.btn); return; }
+      handlers.onButton(b.dataset.btn);
+    });
+    layers.view.addEventListener('click', () => {
       centred = !centred;                                  // only changes this screen
       try { localStorage.setItem('tank_view', centred ? 'centred' : 'standard'); } catch (e) { /* not remembered */ }
       render(last[0], last[1]);
@@ -933,12 +936,22 @@ const UI = (function () {
     const buttons = [
       !ctx.isLocal && ['copy', 'Copy invite link', true],
       ['past', 'Past games', true],
-      me && torus && ['view', centred ? 'View: your tanks centred' : 'View: standard', true],
       ranges,
       ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true],
       ctx.discord !== null && ctx.discord !== undefined && ['discord', ctx.discord ? 'Discord pings: on' : 'Discord pings: off', true]
     ].filter(Boolean);
     return s + infoButtons(buttons);
+  }
+
+  // The View button, above the middle of the board. Only a player on a board that wraps has it. On a small screen
+  // it is as big as the buttons beside the table are there. The space it needs is added above everything else.
+  const hasView = (state, ctx) => torus && !ctx.replay && state.players.some(p => Rules.ownerOf(p) === ctx.myId);
+  const viewSize = () => (layout === 'wide' ? 1 : 1.44);
+  const viewSpace = () => (viewShown ? 58 * viewSize() + 6 : 0);
+  function viewMarkup() {
+    const k = viewSize(), w = 420 * k, h = 58 * k, x = BX + (SPAN - w) / 2, y = BY - 16 - h;
+    return `<g class="btn" data-btn="view"><rect class="panel" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
+      text(BX + SPAN / 2, y + 40 * k, 30 * k, centred ? 'View: your tanks centred' : 'View: standard', ' text-anchor="middle"') + `</g>`;
   }
 
   // The buttons left of the table. Six of them end above the rules panel, even with 2 players.
@@ -1100,7 +1113,7 @@ const UI = (function () {
   // tall: everything in one column, the board first. side: the board with the actions and table beside it
   // (sized so that row fits the screen's height), and the rules and log below.
   function placements() {
-    const board = { x: 1560, y: 30, w: 2020, h: 2010 };
+    const board = { x: 1560, y: 30 - viewSpace(), w: 2020, h: 2010 + viewSpace() };
     const actions = { x: 3580, y: 1390, w: 1260, h: 580 };
     const log = { x: 3580, y: 40, w: 1260, h: 1340 };
     const top = { x: 100, y: 30, w: 1400, h: rulesTop - 50 };
@@ -1118,11 +1131,11 @@ const UI = (function () {
     const right = 1720, rx = 2060;
     let y = put('r-actions', actions, rx, 0, right) + 30;
     put('r-top', top, rx, y, right);
-    const below = 2050;
+    const row = 2040 + viewSpace(), below = row + 10;
     const h1 = put('r-rules', rules, 0, below, 1820);
     const h2 = put('r-log', log, 1860, below, rx + right - 1860);
     put('r-board', board, 0, 0, 2020);
-    return { out, w: rx + right, h: Math.max(h1, h2) + 20, row: 2040 };
+    return { out, w: rx + right, h: Math.max(h1, h2) + 20, row };
   }
 
   function applyLayout() {
@@ -1130,7 +1143,7 @@ const UI = (function () {
     document.body.classList.toggle('small', layout !== 'wide');
     if (layout === 'wide') {
       for (const id of ids) layers[id].removeAttribute('transform');
-      svg.setAttribute('viewBox', '0 0 4904 2060');
+      svg.setAttribute('viewBox', `0 ${-viewSpace()} 4904 ${2060 + viewSpace()}`);
       svg.style.width = svg.style.height = '';
       return;
     }
@@ -1175,6 +1188,8 @@ const UI = (function () {
     layers.rounds.innerHTML = text(113, 202, 34, state.phase === 'placing' ? 'Set-up' : `Round ${state.round}`);   // on the same left edge as Room and You, 60 above Room
     layers.turns.innerHTML = turnsMarkup(state, ctx);
     layers.info.innerHTML = infoMarkup(state, ctx);
+    viewShown = hasView(state, ctx);
+    layers.view.innerHTML = viewShown ? viewMarkup() : '';
     highlights(state, ctx, cur);
     layers.fills.innerHTML = rangeFillMarkup(state);
     layers.gain.innerHTML = gainMarkup(state, ctx);

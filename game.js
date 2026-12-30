@@ -114,7 +114,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=19') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=20') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -580,13 +580,16 @@
     design.onclick = () => openDesigner(own || savedDesign());
     picks.appendChild(design);
 
-    // Board size: the host chooses, everyone sees it.
+    // Board size: the host chooses, everyone else only sees the size.
     const count = Math.max(2, players.length), chosen = Lobby.mapSize(seats), select = $('mapSelect');
     select.innerHTML = `<option value="">Recommended (${Rules.defaultSize(count)} × ${Rules.defaultSize(count)} for ${count} players)</option>` +
       Array.from({ length: Rules.MAX_SIZE - Rules.MIN_SIZE + 1 }, (_, i) => i + Rules.MIN_SIZE)
         .map(n => `<option value="${n}">${n} × ${n}</option>`).join('');
     select.value = chosen ? String(chosen) : '';
-    select.disabled = !(players[0] && players[0].id === myId);
+    select.hidden = !(players[0] && players[0].id === myId);
+    const size = chosen || Rules.defaultSize(count);
+    $('mapSize').hidden = !select.hidden;
+    $('mapSize').textContent = `${size} × ${size}`;
     if (!$('design').hidden) drawDesigner();       // someone may have picked or changed a colour
 
     // Everyone with a seat, in join order, then anyone online without one. Seats stay while their

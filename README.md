@@ -69,7 +69,7 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 - The host picks the size in the lobby, 7 x 7 to 20 x 20. Recommended: 7 x 7 for two players, 2 more for
   each extra player (19 x 19 for eight).
 - The grey centre is 3 x 3 on an odd size and 2 x 2 on an even one. It is gone after round 8.
-- **View** (left of the table) switches between the normal board and one with your tanks in the middle.
+- **View** (above the board) switches between the normal board and one with your tanks in the middle.
 
 ### Setup
 
