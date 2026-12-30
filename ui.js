@@ -274,6 +274,7 @@ const UI = (function () {
   const ruleLines = (x, y, lines, size) => lines.map((line, i) => text(x, y + i * 60, size || 44, line)).join('');
   const ruleHead = (y, str) => text(165, y, 54, str, ' font-weight="bold"');
 
+  let hydra = false;              // whether tanks are placed one at a time
   let v3 = false;                 // which version's wording the pages use
   const RULE_PAGES = {
     turn: () =>
@@ -323,7 +324,7 @@ const UI = (function () {
     },
     win: () =>
       ruleHead(1100, 'Be the last player with a tank') +
-      ruleLines(165, 1190, v3 ? ['You place your 3 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
+      ruleLines(165, 1190, hydra ? ['First, place 3 tanks, one per turn.', 'Each has 3 HP and a range of 2.'] : v3 ? ['You place your 3 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
       ruleLines(165, 1365, ['A tank at 0 HP is out.', v3 ? 'Lose all 3 and you are out.' : 'Lose both and you are out.']) +
       ruleLines(165, 1540, ['If one blast destroys every tank left,', 'the game is a draw.']) +
       text(165, 1910, 34, 'Based on the game by Luke Muscat and Joe Gatling.', ' fill="var(--grey6)"')
@@ -333,6 +334,7 @@ const UI = (function () {
   // so the room it gains or loses is shared between the space above and below it.
   function rulesMarkup2(version) {
     v3 = version > 2;
+    hydra = !!Rules.RULESETS[version].hydra;
     const top = rulesTop;
     let s = `<rect class="panel" x="113" y="${top}" width="1375" height="${BOTTOM - top}"/>`;
     RULE_TABS.forEach(([id, label], i) => {
@@ -476,7 +478,7 @@ const UI = (function () {
   // who is in the table, top to bottom: the turn order, which stays hidden while tanks are being placed
   const tableOrder = state => {
     const players = Rules.rosterOf(state);
-    return state.phase === 'placing' ? state.placeOrder.map(id => players.find(p => p.id === id)) : players;
+    return state.phase === 'placing' ? [...new Set(state.placeOrder)].map(id => players.find(p => p.id === id)) : players;
   };
   const sizesOf = state => Object.assign({}, SIZES[Rules.rosterOf(state).length] || SIZES[4], COLUMNS[Rules.rulesOf(state).tanks]);
   const tableBottom = state => TABLE.y + sizesOf(state).head + Rules.rosterOf(state).length * sizesOf(state).row;
@@ -790,7 +792,7 @@ const UI = (function () {
       if (r !== round) { round = r; s += `<h4>${r ? `Round ${r}` : 'Set-up'}</h4>`; }
       const squares = at => at.reduce((list, x, i) => (i % 2 ? list : list.concat(Rules.square(x, at[i + 1], N))), []).join(', ');
       const line = kind === 'm' ? moved(...v)
-        : kind === 'o' ? `${who(v[0], false, true)} <code>P ${squares(v.slice(1))}</code>`
+        : kind === 'o' ? `${who(v[0], false, Rules.placeCount(state) > 1)} <code>P ${squares(v.slice(1))}</code>`
         : kind === 's' || kind === 't' ? `${who(v[0])} <code>${kind === 't' ? 'G' : kind.toUpperCase()}</code> ${who(v[1], true)}${kind === 't' && v[4] ? ' <span class="bluestar">\u2605</span>' : ''}`
         : kind === 'd' ? `${who(v[0])} <code>D ${Rules.square(v[1], v[2], N)}</code>${v[3].length ? `, hits ${list(v[3].map(i => who(i)))}` : ''}`
         : kind === 'z' ? 'Draw'
@@ -890,9 +892,10 @@ const UI = (function () {
       hint = `${placing ? 'Set-up' : `Round ${state.round}`}. Click the line again, or Back to now.`;
     } else if (placing) {
       const who = esc(state.players.find(p => Rules.ownerOf(p) === Rules.placerOf(state)).name);
-      head = !ctx.canAct ? `${who} is placing` : ctx.isLocal ? `${who} places` : 'Place your tanks';
+      head = !ctx.canAct ? `${who} is placing` : ctx.isLocal ? `${who} places` : Rules.placeCount(state) > 1 ? 'Place your tanks' : 'Place a tank';
       hint = !ctx.canAct ? 'The turn order is shown once every tank is down.'
-        : ctx.draft < Rules.rulesOf(state).tanks ? `Click a dotted square for tank ${ctx.draft + 1}.` : 'Commit to lock them in, or Undo.';
+        : ctx.draft < Rules.placeCount(state) ? `Click a dotted square for tank ${state.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(state) && p.x !== null).length + 1}.`
+        : `Commit to lock ${ctx.draft > 1 ? 'them' : 'it'} in, or Undo.`;
     } else if (over && !ctx.canAct) {
       head = champion ? `${esc(champion.name)} wins!` : 'Draw!';
       hint = 'Game over.';
@@ -926,7 +929,7 @@ const UI = (function () {
     } else {
       s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
       s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
-      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === Rules.rulesOf(state).tanks), 'Lock in your actions and end your turn');
+      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === Rules.placeCount(state)), 'Lock in your actions and end your turn');
     }
     if (placing && ctx.review === null) return s + text(3630, 1500, 36, 'Any empty square outside the grey centre.');
     const all = placing ? [] : buttons(state, ctx, cur), step = all.length > 4 ? 84 : 100;   // five buttons sit closer together
