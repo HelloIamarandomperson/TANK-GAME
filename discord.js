@@ -22,7 +22,8 @@
     }
     if (state.phase === 'placing') {
       const next = state.players.find(p => (p.owner || p.id) === state.placeOrder[state.placing]);
-      return `**${plain(next.name)}**, it is your turn to place your tanks, ${where}`;
+      const all = state.v === 3;                 // version 3: all at once
+      return `**${plain(next.name)}**, it is your turn to place ${all ? 'your tanks' : 'a tank'}, ${where}`;
     }
     const p = state.players[state.turn];
     return `**${plain(p.name)}**, it is your turn${p.num ? ` (tank ${p.num})` : ''}. Round ${state.round}, ${where}`;

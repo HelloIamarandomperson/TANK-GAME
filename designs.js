@@ -112,8 +112,33 @@
     return [h, s];
   }
 
-  // Everything the screen needs to draw a player in this colour or design.
-  function look(color) {
+  // ---- dark mode: a player's lines and cell backgrounds on the dark board ----
+  const DARK_BOARD = '#1b1d21';                            // --paper in index.html
+  function luminance(hex) {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    const [x, y] = [luminance(a), luminance(b)];
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  // the same colour, made just light enough to see as a line on the dark board
+  function lineOnDark(hex) {
+    let [h, s, l] = hsl(hex);
+    while (l < 92 && contrast(toHex(h, s, l), DARK_BOARD) < 5) l++;
+    return toHex(h, s, l);
+  }
+  function onDark(v, hex) {
+    const [h, s] = hsl(hex), line = lineOnDark(hex);
+    return Object.assign(v, { edge: line, line, pick: toHex(h, Math.min(s, 55), 22) });
+  }
+
+  // Everything the screen needs to draw a player in this colour or design. dark = for the dark board.
+  function look(color, dark) {
+    const v = lookLight(color);
+    return dark ? onDark(v, Object.prototype.hasOwnProperty.call(PRESETS, color) ? PRESETS[color].edge : v.hull) : v;
+  }
+  function lookLight(color) {
     if (Object.prototype.hasOwnProperty.call(PRESETS, color)) {
       const p = PRESETS[color];
       return Object.assign({ hull: p.body, hull2: p.light, treads: p.dark, turret: p.dark, gun: p.body, pattern: 'plain', ink: '#ffffff', text: '#000' }, p);
@@ -126,5 +151,5 @@
     });
   }
 
-  return { PRESETS, NAMES, OFFERED, PATTERNS, valid, encode, decode, solid, look, toHsv, fromHsv, parseHex, CLOSE, tooClose, nearestFree };
+  return { PRESETS, NAMES, OFFERED, PATTERNS, valid, encode, decode, solid, look, toHsv, fromHsv, parseHex, CLOSE, tooClose, nearestFree, contrast, DARK_BOARD };
 });

@@ -14,7 +14,7 @@
   // ---- a game as a small object ----
   // Player ids are left out: they identify someone's seat in the live room, which a replay has no use for.
   const compact = s => {
-    const two = Rules.rulesOf(s).tanks > 1;
+    const two = Rules.versionOf(s) > 1;
     const c = {
       v: Rules.versionOf(s), t: s.startedAt, r: s.round, u: s.turn, o: s.phase === 'over' ? 1 : 0,
       w: s.players.findIndex(p => Rules.ownerOf(p) === s.winner), d: s.deaths,
@@ -25,7 +25,7 @@
       h: s.history || []
     };
     if (s.base) c.b = s.base;
-    // version 3: the board's size, the order tanks were placed in, and how many players have placed
+    // from version 3: the board's size, who places when, and how many of those turns are done
     if (s.size) Object.assign(c, { z: s.size, q: s.placeOrder.map(id => Rules.rosterOf(s).findIndex(p => p.id === id)), n: s.placing });
     return c;
   };
@@ -42,7 +42,7 @@
 
     const rules = Rules.RULESETS[version] || fail();
     const most = rules.seats || 4, many = most * rules.tanks;
-    const rows = list(c.p, 2 * rules.tanks, many), two = rules.tanks > 1;
+    const rows = list(c.p, 2 * rules.tanks, many), two = version > 1;
     const size = rules.torus ? int(c.z, Rules.MIN_SIZE, Rules.MAX_SIZE) : Rules.BOARD;
     const cell = v => int(v, 0, size - 1);
     if (rows.length % rules.tanks) fail();
@@ -67,7 +67,8 @@
     const history = list(c.h, 1, MAX_LOG).map(e => {
       list(e, 3, 9);
       if (e[1] === 'o' && rules.place) {
-        list(e, 3 + 2 * rules.tanks, 3 + 2 * rules.tanks);
+        const put = rules.hydra ? 1 : rules.tanks;
+        list(e, 3 + 2 * put, 3 + 2 * put);
         return [int(e[0], 0, 0), 'o', seat(e[2])].concat(e.slice(3).map(cell));
       }
       const head = [int(e[0], 1, 1000000), e[1], seat(e[2])];
@@ -95,11 +96,13 @@
       winner: winner < 0 ? null : Rules.ownerOf(players[winner]), ev: [], history
     };
     if (rules.place) {
-      const order = list(c.q, owners, owners).map(v => 'p' + (int(v, 0, owners - 1) + 1));
-      if (new Set(order).size !== owners) fail();
-      const placing = int(c.n, 0, owners);
+      const turns = rules.hydra ? rules.tanks * owners : owners;     // version 4 places one tank a turn
+      const order = list(c.q, turns, turns).map(v => 'p' + (int(v, 0, owners - 1) + 1)), drawn = [...new Set(order)];
+      if (drawn.length !== owners) fail();
+      if (rules.hydra && Rules.hydraOrder(drawn, rules.tanks).join() !== order.join()) fail();
+      const placing = int(c.n, 0, turns);
       Object.assign(state, { size, placeOrder: order, placing });
-      if (placing < owners) state.phase = 'placing';
+      if (placing < turns) state.phase = 'placing';
       else if (players.some(p => p.x === null)) fail();
     }
     if (c.b !== undefined) {                              // where a trimmed log starts

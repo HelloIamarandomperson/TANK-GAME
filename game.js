@@ -96,7 +96,7 @@
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
       discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
-      targets: placing() && canAct() && pending.length < Rules.rulesOf(st).tanks ? Rules.placeTargets(st, pending) : []
+      targets: placing() && canAct() && pending.length < Rules.placeCount(st) ? Rules.placeTargets(st, pending) : []
     };
   }
 
@@ -114,14 +114,14 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=19') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=24') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
     const mine = canAct();
     if (mine && wasMyTurn === false && alertsOn && document.hidden) {
       const c = cur(), title = 'Your turn - Tank Tactics';
-      const opts = { body: placing() ? `${c.name}: place your tanks in room ${room}.` : `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
+      const opts = { body: placing() ? `${c.name}: place your ${Rules.placeCount(st) > 1 ? 'tanks' : 'next tank'} in room ${room}.` : `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
       const plain = () => { try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* not allowed here */ } };
       worker().then(() => navigator.serviceWorker.ready).then(reg => reg.showNotification(title, opts)).catch(plain);
     }
@@ -164,7 +164,7 @@
   // The set-up draft is just the squares picked, so it is shown by putting the tanks on them.
   function placedView() {
     if (!pending.length) return null;
-    const v = JSON.parse(JSON.stringify(st)), mine = v.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(st));
+    const v = JSON.parse(JSON.stringify(st)), mine = v.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(st) && p.x === null);
     pending.forEach((c, i) => Object.assign(mine[i], { x: c.x, y: c.y }));
     return v;
   }
@@ -189,13 +189,34 @@
     maybeClaim();
   }
 
+  // Only the host can start another game. Games from before the host was kept in them have none, so there any
+  // player can, as when they were started, and whoever does is the host from then on.
+  const canPlayAgain = () => LOCAL || (iAmPlayer() && (!st.host || st.host === myId));
+
+  // Text that ends with a way out for people whose host is not there.
+  function say(el, text, newRoom) {
+    el.textContent = text;
+    if (!newRoom) return;
+    const a = document.createElement('a');
+    a.href = location.pathname;                  // no ?room=, so the page makes one up
+    a.textContent = 'make a new room';
+    el.append(' To play without them, ', a, '.');
+  }
+
   function showOver() {
     const box = $('over');
     if (st && st.phase === 'over' && !overDismissed) {
       const champion = st.players.find(p => Rules.ownerOf(p) === st.winner);
       $('overTitle').textContent = champion ? `${champion.name} wins!` : 'Draw!';
       $('overSub').textContent = champion ? 'Last one standing.' : 'Nobody is left standing.';
-      $('againBtn').hidden = !(LOCAL || iAmPlayer());
+      $('againBtn').hidden = !canPlayAgain();
+      const host = !LOCAL && st.host && st.host !== myId && Rules.rosterOf(st).find(p => p.id === st.host);
+      $('overHost').hidden = !host;
+      if (host) {
+        const here = present.has(host.id);
+        say($('overHost'), here ? `Waiting for the host, ${host.name}, to start another game.`
+          : `The host, ${host.name}, is away. Only the host can start another game.`, !here);
+      }
       box.hidden = false;
     } else {
       box.hidden = true;
@@ -205,12 +226,13 @@
   // The turn order, and the order tanks are placed in, are drawn at random by the player who starts the game.
   // Hot-seat keeps Player 1, 2, ... in order. size = board squares across, or null for the recommended size.
   function startGame(players, size) {
-    if (outdated) return;
+    if (outdated || !(st ? canPlayAgain() : LOCAL || Lobby.canStart(seats, myId))) return;
     const roster = LOCAL ? players : Rules.shuffle(players);
     const startedAt = Math.max(Date.now(), st ? st.startedAt + 1 : 0);   // always newer than the old game
     overDismissed = false;
     const ids = roster.map(r => r.id);
     const s = Rules.createGame(roster, startedAt, Rules.VERSION, { size: size || Rules.defaultSize(roster.length), placeOrder: LOCAL ? ids : Rules.shuffle(ids) });
+    if (!LOCAL) s.host = (st && st.host) || myId;      // kept through the game, for Play again
     applyHook(s, st, true);
     adopt(s, true);
     ping(s);
@@ -298,7 +320,7 @@
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
-    if (!canAct() || review !== null || (placing() && pending.length < Rules.rulesOf(st).tanks)) return;
+    if (!canAct() || review !== null || (placing() && pending.length < Rules.placeCount(st))) return;
     if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
     lockIn();
   }
@@ -324,7 +346,7 @@
   function onCell(x, y) {
     if (!canAct() || review !== null) return;
     if (placing()) {
-      if (pending.length >= Rules.rulesOf(st).tanks) message = 'All your tanks are down. Commit, or Undo.';
+      if (pending.length >= Rules.placeCount(st)) message = `${pending.length > 1 ? 'All your tanks are' : 'Your tank is'} down. Commit, or Undo.`;
       else if (!Rules.placeTargets(st, pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
       else { pending.push({ x, y }); redone = []; view = placedView(); message = ''; }
       render();
@@ -417,10 +439,27 @@
     else localStorage.removeItem(HOOK_STORE);
     $('hookHint').textContent = !url ? '' : ok ? 'Turns will be posted to that channel.' : 'That is not a Discord webhook link.';
   };
-  $('startBtn').onclick = () => { if (lobbyReady() && Lobby.canStart(seats, myId, present)) startGame(roster(), Lobby.mapSize(seats)); };
+  $('startBtn').onclick = () => { if (lobbyReady()) startGame(roster(), Lobby.mapSize(seats)); };
   $('mapSelect').onchange = () => changeSeat(Lobby.map(+$('mapSelect').value || null, now()));
-  $('leaveBtn').onclick = () => changeSeat(Lobby.leave(myId, now()));
-  $('sitBtn').onclick = () => changeSeat(Lobby.sit(myId, myName, now()));
+  $('leaveBtn').onclick = () => { if (seats.has(myId)) changeSeat(Lobby.leave(seats.get(myId), now())); };
+  $('sitBtn').onclick = () => changeSeat(Lobby.take(seats, myId, myName, now()));
+
+  // This browser remembers the room's host seat it had. A host can come back without getting it: under another
+  // name, or so soon that their old page still counts as online. As nobody else can start, they can take it back.
+  const HOST_STORE = 'tank_host_' + room;
+  const canHostAgain = () => {
+    const h = Lobby.host(seats);
+    return !!h && h.id !== myId && !present.has(h.id) && localStorage.getItem(HOST_STORE) === h.id;
+  };
+  $('hostBtn').onclick = () => {
+    if (st || !canHostAgain()) return;
+    const mine = seats.get(myId), h = Lobby.host(seats);
+    if (mine && !mine.gone) seats.set(myId, Lobby.leave(mine, now()));
+    myId = h.id;
+    sessionStorage.setItem('tank_id', myId);
+    liveCh.presence.update({ name: myName, pid: myId, joinedAt, lobby: Lobby.FORMAT }).catch(() => {});
+    changeSeat(h.gone ? Lobby.take(seats, myId, myName, now()) : Lobby.rename(h, myName, now()));
+  };
 
   // The first eight seats (in join order) are the players, online or not. Turn order is drawn at the start.
   const seated = () => Lobby.players(seats);
@@ -580,25 +619,28 @@
     design.onclick = () => openDesigner(own || savedDesign());
     picks.appendChild(design);
 
-    // Board size: the host chooses, everyone sees it.
+    // Board size: the host chooses, everyone else only sees the size.
     const count = Math.max(2, players.length), chosen = Lobby.mapSize(seats), select = $('mapSelect');
     select.innerHTML = `<option value="">Recommended (${Rules.defaultSize(count)} × ${Rules.defaultSize(count)} for ${count} players)</option>` +
       Array.from({ length: Rules.MAX_SIZE - Rules.MIN_SIZE + 1 }, (_, i) => i + Rules.MIN_SIZE)
         .map(n => `<option value="${n}">${n} × ${n}</option>`).join('');
     select.value = chosen ? String(chosen) : '';
-    select.disabled = !(players[0] && players[0].id === myId);
+    select.hidden = !Lobby.canStart(seats, myId);
+    const size = chosen || Rules.defaultSize(count);
+    $('mapSize').hidden = !select.hidden;
+    $('mapSize').textContent = `${size} × ${size}`;
     if (!$('design').hidden) drawDesigner();       // someone may have picked or changed a colour
 
     // Everyone with a seat, in join order, then anyone online without one. Seats stay while their
     // owner is away, so the lobby can fill up over a day.
-    const host = players[0];
-    const isHost = !!host && host.id === myId;
+    const host = Lobby.host(seats), isHost = Lobby.canStart(seats, myId);
+    if (isHost) localStorage.setItem(HOST_STORE, myId);
     const list = $('roster');
     list.innerHTML = '';
     const row = (m, note, removable) => {
       const li = document.createElement('li');
       const chip = m.color ? UI.tankChip(m.color, 44) : '<svg width="44" height="40"></svg>';
-      const bg = m.color ? Designs.look(m.color).tag : '#eee';
+      const bg = m.color ? Designs.look(m.color).tag : 'var(--greye)';
       li.innerHTML = `<span>${chip}</span><span class="tag" style="background:${bg}"></span><em></em>`;
       li.querySelector('.tag').textContent = m.name;
       if (m.color) li.querySelector('.tag').style.color = Designs.look(m.color).text;
@@ -607,13 +649,13 @@
         const b = document.createElement('button');
         b.className = 'remove';
         b.textContent = 'Remove';
-        b.onclick = () => changeSeat(Lobby.leave(m.id, now()));
+        b.onclick = () => changeSeat(Lobby.leave(m, now()));
         li.appendChild(b);
       }
       list.appendChild(li);
     };
     members.forEach((m, i) => {
-      const note = [i === 0 ? 'host' : '', m.id === myId ? 'you' : '', present.has(m.id) ? '' : 'away',
+      const note = [m.id === host.id ? 'host' : '', m.id === myId ? 'you' : '', present.has(m.id) ? '' : 'away',
         i >= Lobby.SEATS ? 'watching (room is full)' : (m.color ? '' : 'choosing a tank\u2026')].filter(Boolean).join(', ');
       row(m, note, isHost && m.id !== myId);
     });
@@ -622,21 +664,25 @@
     }
     $('leaveBtn').hidden = !mine;
     $('sitBtn').hidden = !!mine;
+    $('hostBtn').hidden = !canHostAgain();
 
     $('lobbyWarn').textContent = oldPages.length
-      ? `${oldPages.join(', ')} ${oldPages.length > 1 ? 'have' : 'has'} an older copy of this page open, so tank picks can't reach everyone. Ask them to reload the page.`
+      ? `${oldPages.join(', ')} ${oldPages.length > 1 ? 'have' : 'has'} an older copy of this page open, so the lobby may not work right for everyone. Ask them to reload the page.`
       : '';
-    const can = Lobby.canStart(seats, myId, present);
     const waiting = players.filter(m => !m.color).map(m => m.name);
-    $('startBtn').hidden = !can;
+    $('startBtn').hidden = !isHost;
     $('startBtn').disabled = !lobbyReady();
-    $('lobbyHint').textContent = can
-      ? (isHost ? '' : `${host.name} is away, so you can start the game. `) +
-        (players.length < 2 ? 'Waiting for at least one more player\u2026'
-          : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
-          : `Start when everyone is in (${players.length}/${Lobby.SEATS}). Everyone then places their tanks.`)
-      : host ? `Waiting for ${host.name} to start the game\u2026`
-      : 'Take a seat to play.';
+    const hint = $('lobbyHint'), theHost = host && host.name ? `The host, ${host.name},` : 'The host';
+    if (isHost) {
+      say(hint, players.length < 2 ? 'Waiting for at least one more player\u2026'
+        : waiting.length ? `Waiting for ${waiting.join(', ')} to choose a tank\u2026`
+        : `Start when everyone is in (${players.length}/${Lobby.SEATS}). Everyone then places their tanks.`);
+    } else if (!host) say(hint, 'Take a seat to play.');
+    else if (host.id === myId) say(hint, 'You are the host and you left, so nobody can start the game. Take a seat to host it again.');
+    else if (canHostAgain()) say(hint, 'You were the host here, and only the host can start the game.');
+    else if (host.gone) say(hint, `${theHost} has left. Only the host can start the game.`, true);
+    else if (!present.has(host.id)) say(hint, `${theHost} is away. Only the host can start the game.`, true);
+    else say(hint, `Waiting for the host, ${host.name}, to start the game\u2026`);
   }
 
   // Who is online right now. Presence only says who is here; the seats themselves are in the saved lobby.
@@ -656,7 +702,7 @@
     oldPages = list.filter(m => !(m.data && m.data.lobby >= Lobby.FORMAT)).map(m => (m.data && m.data.name) || 'Someone');
     presenceReady = true;
     renderLobby();
-    if (st) render();
+    if (st) { render(); showOver(); }            // the result box says whether the host is here
     renderClaim();
     maybeClaim();
   }
@@ -671,11 +717,11 @@
         const b = document.createElement('button');
         const chip = s.color ? UI.tankChip(s.color, 36) : '<svg width="36" height="32"></svg>';
         b.innerHTML = `<span>${chip}</span><span class="tag"></span><em></em>`;
-        b.querySelector('.tag').style.background = s.color ? Designs.look(s.color).tag : '#eee';
+        b.querySelector('.tag').style.background = s.color ? Designs.look(s.color).tag : 'var(--greye)';
         b.querySelector('.tag').textContent = s.name;
         if (s.color) b.querySelector('.tag').style.color = Designs.look(s.color).text;
         b.querySelector('em').textContent = [s.color ? colorName(s.color) + ' tank' : 'no tank yet',
-          s.place === 0 ? 'host' : s.place < Lobby.SEATS ? `seat ${s.place + 1}` : 'watching'].join(', ');
+          s.host ? 'host' : s.place < Lobby.SEATS ? `seat ${s.place + 1}` : 'watching'].join(', ');
         b.onclick = () => done(s.id);
         list.appendChild(b);
       }
@@ -701,7 +747,7 @@
     const list = $('claimList');
     list.innerHTML = '';
     const players = Rules.rosterOf(st);             // in turn order, which stays hidden during the set-up
-    for (const p of placing() ? st.placeOrder.map(id => players.find(q => q.id === id)) : players) {
+    for (const p of placing() ? [...new Set(st.placeOrder)].map(id => players.find(q => q.id === id)) : players) {
       const b = document.createElement('button');
       const online = present.has(p.id) && p.id !== myId;
       b.innerHTML = `<span>${UI.tankChip(p.color, 36)}</span><span class="tag" style="background:${Designs.look(p.color).tag};color:${Designs.look(p.color).text}"></span><em></em>`;
@@ -791,10 +837,10 @@
         if (!mine || mine.gone) {
           const free = Lobby.freeSeats(seats, name, new Set(onlineOf(await liveCh.presence.get()).keys()));
           const back = free.length === 1 ? free[0].id : free.length > 1 ? await chooseSeat(free) : null;
-          if (back && seats.get(back) && !seats.get(back).gone) { myId = back; sessionStorage.setItem('tank_id', back); }
+          if (back && seats.get(back) && (!seats.get(back).gone || Lobby.isHost(seats, back))) { myId = back; sessionStorage.setItem('tank_id', back); }
         }
         const seat = seats.get(myId);
-        if (!seat || seat.gone) seats.set(myId, Lobby.sit(myId, name, now()));
+        if (!seat || seat.gone) seats.set(myId, Lobby.take(seats, myId, name, now()));
         else if (seat.name !== name) seats.set(myId, Lobby.rename(seat, name, now()));
       }
       await liveCh.presence.subscribe(() => { refreshPresence().catch(() => {}); });

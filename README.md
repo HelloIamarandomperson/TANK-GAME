@@ -13,9 +13,10 @@ browser as static files; players only exchange small game-state messages through
 4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 8 players).
    The lobby is saved, so it can fill up over a day: closing the page keeps your seat, tank and host role, and
    typing the same name when you come back takes them again (if more than one away seat has that name, you
-   pick which is yours, or ask for a new seat). While the host is away, anyone seated who is
-   online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 8 seats
-   play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
+   pick which is yours, or ask for a new seat). Only the host can start the game, or press **Play again** after
+   it, and nobody else becomes host: while the host is away everyone waits, and if they never come back you need a
+   new room. **Leave lobby** gives up your seat (a host who takes a seat again is still the host), and the host can
+   **Remove** a seat. The first 8 seats play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
    days or weeks", or the saved lobby only lasts a couple of minutes once everyone has gone.)
 
 Extra things:
@@ -28,6 +29,9 @@ Extra things:
   range is filled while it shows and crossed out while it is hidden. On the board, a tank you click while Move, Shoot
   or Give is picked, or while you are placing your tanks, still counts for that instead. This is only on your own
   screen, and a reload keeps it for that game; a new game starts with every range showing.
+- **Dark mode**: the switch is at the top left of the game, and in the lobby and the replay list. It only changes your
+  own screen, and this browser remembers it. Tanks keep their colours; range lines get a lighter shade so dark
+  colours still show, and black stars get a light outline.
 - **Click a log line** to look back: the board shows how things stood just after that action, with arrows and marks
   for it (for a range increase, a checkerboard on the newly gained squares). Click the line again, press **Back to now**
   or Esc to return. This is only on your own screen.
@@ -38,7 +42,7 @@ Extra things:
   A replay records the game's version: after a rule change old replays still play by their old rules, and a
   replay or room from a newer version asks you to refresh the page. Version 1 games (one tank each) still open,
   play on and replay as before; new games, including Play again, are version 2.5 (stored as
-  version 3).
+  version 4; a version 3 game, where each player places all 3 tanks at once, also plays on as it was).
 - **Past games** (also under `index.html?replay`) lists the newest 30 games this browser has played or watched,
   to replay or copy later. The list is kept in the browser only, so clearing site data removes it.
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
@@ -46,7 +50,7 @@ Extra things:
   named like chess (letters across, numbers from the bottom), and Bob #1 is Bob's first tank.
   `M d4-d6` move (several in a row join up: `M d4-d6-f6`), `S Bob #1` shoot, `G Bob #2` give 1 star (a blue ★
   follows if it arrived as a blue star), `R +1` range raised by 1, `D e5` detonated (and which tanks it hit),
-  `X e5` destroyed, `P a1, b1` tanks placed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
+  `X e5` destroyed, `P a1` tank placed, `pass` committed without acting, `Win` won the game, `Draw` nobody left. A move also says
   when it takes the tank into another player's range or into the grey area.
 - **Turn alerts** (left of the table) asks the browser for permission and then shows a notification when it
   becomes your turn while the game's tab is in the background. It only works while the tab is open: alerts
@@ -69,13 +73,17 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 - The host picks the size in the lobby, 7 x 7 to 20 x 20. Recommended: 7 x 7 for two players, 2 more for
   each extra player (19 x 19 for eight).
 - The grey centre is 3 x 3 on an odd size and 2 x 2 on an even one. It is gone after round 8.
-- **View** (left of the table) switches between the normal board and one with your tanks in the middle.
+- **View** (above the board) switches between the normal board and one with your tanks in the middle.
 
 ### Setup
 
 - Each player has **3 tanks**, #1, #2 and #3. Each starts with 3 HP, a shooting range of 2 and its own stars.
-- Players place their tanks first, one player at a time in a random order, all 3 tanks at once, on any empty
-  square outside the grey centre, even right beside an opponent.
+- Players place their tanks first, one tank per turn, on any empty square outside the grey centre, even right
+  beside an opponent. The first round's order is drawn at random, and the rest follows a **hydra draft**, so that
+  going first or last evens out: with four players, A B C D, then D C B A, then D C B A.
+  (The full hydra cycle is a snake, a reverse snake, inside out, outside in. Three tanks use the first three rounds;
+  the order works for any number of tanks and players.
+  It comes from Matt Parker's Stand-up Maths, [written up here](https://gametek.substack.com/p/hail-hydra).)
 - The turn order is drawn at random too, and shown only once every tank is down.
 
 ### Turns

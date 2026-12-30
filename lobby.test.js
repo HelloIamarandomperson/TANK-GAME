@@ -21,7 +21,7 @@ test('seats keep their join order and the first one hosts, online or not', () =>
 test('only the first eight are players; the ninth moves up when one leaves', () => {
   const a = lobby(...'abcdefghi'.split('').map((id, i) => L.sit(id, id, i + 1)));
   assert.equal(L.players(a).map(s => s.id).join(''), 'abcdefgh');
-  a.set('b', L.leave('b', 10));
+  a.set('b', L.leave(a.get('b'), 10));
   assert.equal(L.players(a).map(s => s.id).join(''), 'acdefghi');
 });
 
@@ -35,18 +35,62 @@ test("the board size the host picks is kept with the seats, and is nobody's seat
   assert.equal(L.mapSize(a), 15);
 });
 
-test('the host leaving hands host to the next seat', () => {
+test('only the host can start, whether they are here, away or gone', () => {
   const a = lobby(L.sit('a', 'Ann', 1), L.sit('b', 'Bo', 2));
-  a.set('a', L.leave('a', 5));
-  assert.equal(L.host(a).id, 'b');
+  const may = () => ['a', 'b', 'x'].filter(id => L.canStart(a, id));
+  assert.deepEqual(may(), ['a']);
+  a.set('a', L.leave(a.get('a'), 5));                    // Ann presses Leave lobby
+  assert.deepEqual(may(), [], 'nobody takes over');
+  assert.equal(L.host(a).id, 'a');
+  assert.equal(L.host(a).name, 'Ann', 'so the others can be told who they wait for');
+  a.set('c', L.take(a, 'c', 'Cy', 6));                   // someone new does not either
+  assert.deepEqual(may(), []);
 });
 
-test('who can start: the host, or anyone seated and online while the host is away', () => {
-  const a = lobby(L.sit('a', 'Ann', 1), L.sit('b', 'Bo', 2), L.sit('w', 'Wat', 3));
-  assert.equal(L.canStart(a, 'a', new Set(['a', 'b'])), true);
-  assert.equal(L.canStart(a, 'b', new Set(['a', 'b'])), false, 'host is here');
-  assert.equal(L.canStart(a, 'b', new Set(['b'])), true, 'host is away');
-  assert.equal(L.canStart(a, 'x', new Set(['x'])), false, 'not in the lobby');
+test('a host who left and comes back is the host again, with a seat even if the room filled up', () => {
+  const a = lobby(...'abcdefgh'.split('').map((id, i) => L.sit(id, id, i + 1)));
+  a.set('a', L.leave(a.get('a'), 20));
+  a.set('i', L.take(a, 'i', 'i', 21));
+  a.set('a', L.take(a, 'a', 'a', 30));
+  assert.equal(L.canStart(a, 'a'), true);
+  assert.equal(L.players(a).map(s => s.id).join(''), 'abcdefgh');
+  a.set('b', L.leave(a.get('b'), 31));
+  a.set('b', L.take(a, 'b', 'b', 32));                   // anyone else goes to the back of the line
+  assert.equal(L.view(a).map(s => s.id).join(''), 'acdefghib');
+});
+
+test('a host whose page missed the saved lobby gets the role back once the copies meet', () => {
+  const saved = lobby(L.sit('a', 'Ann', 1), L.sit('b', 'Bo', 2));
+  const late = lobby(L.sit('a', 'Ann', 50));             // Ann reloaded on a slow connection and sat down afresh
+  assert.equal(L.merge(saved, L.record(late)), true);
+  assert.equal(L.host(saved).id, 'a');
+  assert.equal(L.ahead(saved, L.record(late)), true, 'and Ann is told');
+  assert.equal(L.merge(late, L.record(saved)), true);
+  assert.equal(L.host(late).id, 'a');
+  assert.equal(L.ahead(late, L.record(saved)), false);
+});
+
+test('a computer whose clock is behind does not become host by joining later', () => {
+  const a = lobby(L.sit('a', 'Ann', 1000));
+  a.set('b', L.take(a, 'b', 'Bo', 10));
+  assert.equal(L.host(a).id, 'a');
+});
+
+test('lobbies saved by older pages still have a host', () => {
+  const old = (id, joinedAt) => ({ id, name: id, color: null, colorAt: 0, joinedAt, ts: joinedAt });
+  const a = lobby(old('b', 2), old('a', 1), { id: 'z', gone: true, ts: 9 });
+  assert.equal(L.canStart(a, 'a'), true);
+  L.merge(a, { seats: [{ id: 'a', gone: true, ts: 9 }] });   // an older page's Leave lobby
+  assert.equal(L.host(a).id, 'a');
+  assert.equal(L.canStart(a, 'b'), false);
+});
+
+test('a host who left can come back by name from another browser', () => {
+  const a = lobby(L.sit('a', 'Ann', 1), L.sit('b', 'Bo', 2));
+  a.set('a', L.leave(a.get('a'), 5));
+  a.set('b', L.leave(a.get('b'), 6));
+  assert.deepEqual(L.freeSeats(a, 'ann', none).map(s => [s.id, s.host]), [['a', true]]);
+  assert.deepEqual(L.freeSeats(a, 'Bo', none), [], 'nobody else is offered a seat they left');
 });
 
 test('ready needs two players, each with a tank', () => {
@@ -87,7 +131,7 @@ test('merging keeps the newest version of each seat, from either side', () => {
 test('a removed seat stays removed until its owner sits again', () => {
   const a = lobby(L.sit('a', 'Ann', 1), L.sit('b', 'Bo', 2));
   const old = L.record(a);
-  a.set('b', L.leave('b', 5));
+  a.set('b', L.leave(a.get('b'), 5));
   L.merge(a, old);                                       // an older copy does not bring Bo back
   assert.deepEqual(L.view(a).map(s => s.id), ['a']);
   a.set('b', L.sit('b', 'Bo', 9));
@@ -110,7 +154,7 @@ test('with several free seats of that name, each is offered with its place', () 
   assert.deepEqual(free.map(s => [s.id, s.place, s.color]), [['a', 0, null], ['c', 2, 'green']]);
   assert.deepEqual(L.freeSeats(a, 'Bo', new Set(['a'])).map(s => s.id), ['c'], 'one is online, so only the other is free');
   assert.equal(L.seatFor(a, 'Bo', new Set(['a'])), 'c');
-  a.set('c', L.leave('c', 9));
+  a.set('c', L.leave(a.get('c'), 9));
   assert.deepEqual(L.freeSeats(a, 'Bo', none).map(s => s.id), ['a'], 'a seat that left is not offered');
 });
 
