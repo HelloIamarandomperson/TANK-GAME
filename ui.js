@@ -14,7 +14,7 @@ const UI = (function () {
   const FONT = 38.5;
   // Colours are the names set in index.html, so they follow dark mode by themselves.
   const BLUE_STAR = 'var(--bluestar)', BLACK_STAR = 'var(--blackstar)', INK = 'var(--ink)', PAPER = 'var(--paper)', RED = 'var(--red)';
-  const NUMBERS = ['#1', '#2'];                              // a player's two tanks
+  const NUMBERS = ['#1', '#2', '#3'];                        // a player's tanks
 
   const OUTLINE = 'stroke="var(--ink)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
 
@@ -53,6 +53,7 @@ const UI = (function () {
   let N = Rules.BOARD, CELL = ART_CELL, OX = 0, OY = 0, torus = false;
   let centred = (() => { try { return localStorage.getItem('tank_view') === 'centred'; } catch (e) { return false; } })();
   let boardShown = '';
+  let viewShown = false;       // whether the View button is above the board
 
   // ---- hidden ranges ----
   // The ids of the tanks whose range is not drawn. Only changes this screen, and is remembered for the
@@ -99,9 +100,11 @@ const UI = (function () {
     OX = OY = 0;
     const mine = state.players.filter(p => p.alive && p.x !== null && Rules.ownerOf(p) === ctx.myId);
     if (torus && centred && mine.length) {           // the middle of your tanks goes in the middle of the board
-      const a = mine[0], b = mine[mine.length - 1], middle = Math.floor((N - 1) / 2);
-      OX = wrap(a.x + Math.round(across(b.x - a.x) / 2) - middle);
-      OY = wrap(a.y + Math.round(across(b.y - a.y) / 2) - middle);
+      // their average, each measured from the first tank the shortest way round
+      const a = mine[0], middle = Math.floor((N - 1) / 2);
+      const mean = axis => Math.round(mine.reduce((sum, p) => sum + across(p[axis] - a[axis]), 0) / mine.length);
+      OX = wrap(a.x + mean('x') - middle);
+      OY = wrap(a.y + mean('y') - middle);
     }
     const zone = Rules.greyZone(state), key = [N, OX, OY, zone ? zone.min : '-'].join();
     if (key === boardShown) return;
@@ -129,6 +132,18 @@ const UI = (function () {
   }
 
   // ---------- artwork ----------
+  // A player's #3 tank, from Untitled_drawing.svg turned to face down like the others: a smaller square hull,
+  // a pointed gun, and a pentagon turret that turns with the gun. The treads are the same as the other tanks'.
+  function thirdShape() {
+    const [cx, cy] = ART.tank.center;
+    const shape = points => 'M' + points.map(([x, y]) => `${cx + x} ${cy + y}`).join('L') + 'Z';
+    return {
+      body: shape([[-42, -44.2], [42, -44.2], [42, 37.9], [-42, 37.9]]),
+      turret: shape([[19.2, 4.3], [0, 18.3], [-19.2, 4.3], [-11.9, -18.3], [11.9, -18.3]]),
+      barrel: shape([[11.6, 30.3], [0, 53.7], [-11.6, 30.3], [-5.8, 30.3], [-5.8, 4.6], [5.8, 4.6], [5.8, 30.3]])
+    };
+  }
+
   // A player's #2 tank has its own shape (hexagon hull, big round turret, long gun), drawn in the same
   // coordinates as the original art so both turn and sit on a square the same way.
   function secondShape() {
@@ -158,16 +173,17 @@ const UI = (function () {
 
   // num = which of a player's tanks (none in version 1); facing = a fixed gun angle, for pictures.
   function tankInner(color, num, facing) {
-    const c = look(color), T = ART.tank, second = num === 2;
-    const P = second ? Object.assign({}, T.parts, secondShape()) : T.parts;
+    const c = look(color), T = ART.tank, second = num === 2, third = num === 3;
+    const P = second ? Object.assign({}, T.parts, secondShape()) : third ? Object.assign({}, T.parts, thirdShape()) : T.parts;
     const turn = facing === undefined ? '' : `;transform:rotate(${facing}deg)`;
     return `<g transform="translate(${-T.center[0]} ${-T.center[1]})">` +
       `<path d="${P.body}" fill="${second ? c.hull2 : c.hull}" ${OUTLINE}/>` +
       patternMarkup(c.pattern, c.ink, P.body) +
       `<path d="${P.treadL}" fill="${c.treads}" ${OUTLINE}/>` +
       `<path d="${P.treadR}" fill="${c.treads}" ${OUTLINE}/>` +
-      `<path d="${P.turret}" fill="${c.turret}" ${OUTLINE}/>` +
-      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${c.gun}" ${OUTLINE}/></g>` +
+      (third ? '' : `<path d="${P.turret}" fill="${c.turret}" ${OUTLINE}/>`) +
+      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${third ? c.treads : c.gun}" ${OUTLINE}/>` +
+      (third ? `<path d="${P.turret}" fill="${c.hull}" ${OUTLINE}/>` : '') + `</g>` +
       `</g>`;
   }
 
@@ -262,7 +278,7 @@ const UI = (function () {
   const RULE_PAGES = {
     turn: () =>
       ruleHead(1100, 'One tank at a time') +
-      ruleLines(165, 1175, ['All #1 tanks go, then all #2 tanks.']) +
+      ruleLines(165, 1175, [v3 ? 'All #1 tanks go, then #2, then #3.' : 'All #1 tanks go, then all #2 tanks.']) +
       ruleHead(1325, 'Gain stars when your turn starts') +
       ruleStars(1, 165, 1410) + text(280, 1410, 44, 'outside the grey centre') +
       ruleStars(2, 165, 1485) + text(280, 1485, 44, v3 ? 'in the grey centre, until round 8' : 'in the grey centre') +
@@ -307,8 +323,8 @@ const UI = (function () {
     },
     win: () =>
       ruleHead(1100, 'Be the last player with a tank') +
-      ruleLines(165, 1190, v3 ? ['You place your 2 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
-      ruleLines(165, 1365, ['A tank at 0 HP is out.', 'Lose both and you are out.']) +
+      ruleLines(165, 1190, v3 ? ['You place your 3 tanks first. Each', 'has 3 HP and a range of 2.'] : ['You have 2 tanks, each starting', 'with 3 HP and a range of 2.']) +
+      ruleLines(165, 1365, ['A tank at 0 HP is out.', v3 ? 'Lose all 3 and you are out.' : 'Lose both and you are out.']) +
       ruleLines(165, 1540, ['If one blast destroys every tank left,', 'the game is a draw.']) +
       text(165, 1910, 34, 'Based on the game by Luke Muscat and Joe Gatling.', ' fill="var(--grey6)"')
   };
@@ -367,13 +383,13 @@ const UI = (function () {
       `<g id="r-rules"><g id="rulesbox"></g></g>` +
       `<g id="r-board"><clipPath id="boardclip"><rect x="${BX}" y="${BY}" width="${SPAN}" height="${SPAN}"/></clipPath><g id="cells"></g><g id="coords"></g>` +
       `<g id="fills"></g><g id="gain"></g><g id="hl"></g><g id="ranges"></g><g id="tanks"></g><g id="marks"></g>` +
-      `<g id="hits"></g></g>` +
+      `<g id="hits"></g><g id="view"></g></g>` +
       `<g id="r-log"><rect class="panel" x="3590" y="${BY}" width="1240" height="${1253 + RIGHT_SHIFT - BY}"/>` +
       text(3630, 160, FONT + 0.5, 'Log') +
       `<g id="logbtn"></g></g>` +
       `<g id="r-actions"><g id="actions" transform="translate(0 ${RIGHT_SHIFT})"></g></g>`;
     rulesShown = boardShown = '';
-    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits', 'cells', 'coords',
+    for (const id of ['rulesbox', 'rounds', 'info', 'turns', 'fills', 'gain', 'hl', 'ranges', 'tanks', 'marks', 'logbtn', 'actions', 'hits', 'cells', 'coords', 'view',
       'r-top', 'r-rules', 'r-board', 'r-log', 'r-actions']) {
       layers[id] = svg.querySelector('#' + id);
     }
@@ -405,7 +421,9 @@ const UI = (function () {
       if (!b || b.classList.contains('off')) return;
       if (b.dataset.btn === 'theme') { toggleTheme(); return; }
       if (b.dataset.btn === 'ranges') { toggleRanges(last[0].players.filter(p => p.alive)); return; }
-      if (b.dataset.btn !== 'view') { handlers.onButton(b.dataset.btn); return; }
+      handlers.onButton(b.dataset.btn);
+    });
+    layers.view.addEventListener('click', () => {
       centred = !centred;                                  // only changes this screen
       try { localStorage.setItem('tank_view', centred ? 'centred' : 'standard'); } catch (e) { /* not remembered */ }
       render(last[0], last[1]);
@@ -440,7 +458,9 @@ const UI = (function () {
 
   // Version 2: a table with a row for each player and a column for each of their tanks, as drawn in Tanks.svg.
   // That drawing's proportions fit 2 players; rows get tighter for 3 and 4 so the table stays clear of the rules.
-  const TABLE = { x: 608, y: BY, name: 260, cell: 310 };
+  const TABLE = { x: 608, y: BY };
+  // the widths of the name column and of each tank's column: narrower with 3 tanks, to stay left of the board
+  const COLUMNS = { 2: { nameWide: 260, cellWide: 310 }, 3: { nameWide: 220, cellWide: 220 } };
   // head / row: heights. star: its width. top / second: the two star lines. base: the HP and range line. font: its size.
   // The black stars start as far below the cell's top as the HP line ends above its bottom.
   // Past 4 players: shorter rows, and from 7 all of a tank's stars share one line (compact).
@@ -458,17 +478,17 @@ const UI = (function () {
     const players = Rules.rosterOf(state);
     return state.phase === 'placing' ? state.placeOrder.map(id => players.find(p => p.id === id)) : players;
   };
-  const sizesOf = state => SIZES[Rules.rosterOf(state).length] || SIZES[4];
+  const sizesOf = state => Object.assign({}, SIZES[Rules.rosterOf(state).length] || SIZES[4], COLUMNS[Rules.rulesOf(state).tanks]);
   const tableBottom = state => TABLE.y + sizesOf(state).head + Rules.rosterOf(state).length * sizesOf(state).row;
 
   // Black stars on one line, blue stars on the line below; too many blue become one star and a count.
   // They are drawn at full size until a line would not fit the cell, and each line is centred in the cell.
   function cellStars(tank, left, top, z) {
-    const room = TABLE.cell - 28;
+    const room = z.cellWide - 28;
     if (z.compact) {                        // one line: black stars, then one blue star and how many
       const label = tank.blue ? `× ${tank.blue}` : '', blueWide = label ? z.star + 6 + label.length * z.font * 0.55 : 0;
       const wide = Math.min(z.star, (room - blueWide) / (Math.max(tank.ap, 1) * 1.08));
-      let x = left + (TABLE.cell - tank.ap * 1.08 * wide - blueWide) / 2, s = '';
+      let x = left + (z.cellWide - tank.ap * 1.08 * wide - blueWide) / 2, s = '';
       for (let i = 0; i < tank.ap; i++) s += starAt(x + wide / 2 + i * wide * 1.08, top + z.top + z.star * 0.475, wide / 67.7, BLACK_STAR, ` ${OUTLINE}`);
       x += tank.ap * 1.08 * wide + 6;
       if (label) s += starAt(x + z.star / 2, top + z.top + z.star * 0.475, z.star / 67.7, BLUE_STAR, ` ${OUTLINE}`) +
@@ -477,12 +497,12 @@ const UI = (function () {
     }
     const counted = tank.blue > 6, blue = counted ? 1 : tank.blue;
     const wide = Math.min(z.star, room / (Math.max(tank.ap, counted ? 4 : blue, 1) * 1.08));
-    const start = n => left + (TABLE.cell - (n * 1.08 - 0.08) * wide) / 2;
+    const start = n => left + (z.cellWide - (n * 1.08 - 0.08) * wide) / 2;
     const at = (i, n, line, fill) => starAt(start(n) + wide / 2 + i * wide * 1.08, top + line + z.star * 0.475, wide / 67.7, fill, ` ${OUTLINE}`);
     let s = '';
     for (let i = 0; i < tank.ap; i++) s += at(i, tank.ap, z.top, BLACK_STAR);
     if (counted) {                                         // one star and its count, centred together
-      const label = `× ${tank.blue}`, gap = 10, left0 = left + (TABLE.cell - wide - gap - label.length * z.font * 0.55) / 2;
+      const label = `× ${tank.blue}`, gap = 10, left0 = left + (z.cellWide - wide - gap - label.length * z.font * 0.55) / 2;
       s += starAt(left0 + wide / 2, top + z.second + z.star * 0.475, wide / 67.7, BLUE_STAR, ` ${OUTLINE}`) +
         text(left0 + wide + gap, top + z.second + z.star * 0.475 + z.font * 0.36, z.font, label, ` fill="${BLUE_STAR}"`);
     } else {
@@ -497,23 +517,24 @@ const UI = (function () {
     return `<path d="M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z" fill="${off ? PAPER : ink}" stroke="${ink}" stroke-width="4"/>` +
       (off ? `<path d="M${cx - r} ${cy + r}L${cx + r} ${cy - r}" stroke="${ink}" stroke-width="4"/>` : '');
   }
-  const rangeTip = tanks => `Click to ${tanks.some(p => hidden.has(p.id)) ? 'show' : 'hide'} ${tanks.length > 1 ? 'both ranges' : 'its range'}`;
+  const rangeTip = tanks => `Click to ${tanks.some(p => hidden.has(p.id)) ? 'show' : 'hide'} ${tanks.length > 2 ? 'their ranges' : tanks.length > 1 ? 'both ranges' : 'its range'}`;
 
   // HP and range with the diamond after them, centred in the cell together and made smaller if they would not fit.
   function cellStats(tank, x, y, z) {
-    const words = tank.range > 9 ? 7.05 : 6.35, mark = 0.42;                  // widths, in font sizes
-    const wide = words + 0.25 + 2 * mark, font = Math.min(z.font, (TABLE.cell - 30) / wide);
-    const start = x + (TABLE.cell - wide * font) / 2;
-    return text(start + words * font / 2, y + z.base, font, `HP = ${tank.hp}   R = ${tank.range}`, ' xml:space="preserve" text-anchor="middle"') +
+    const narrow = z.cellWide < 300;                                          // no room for the equals signs
+    const words = (narrow ? 4.3 : 6.35) + (tank.range > 9 ? 0.7 : 0), mark = 0.42;   // widths, in font sizes
+    const wide = words + 0.25 + 2 * mark, font = Math.min(z.font, (z.cellWide - 30) / wide);
+    const start = x + (z.cellWide - wide * font) / 2, label = narrow ? `HP ${tank.hp}  R ${tank.range}` : `HP = ${tank.hp}   R = ${tank.range}`;
+    return text(start + words * font / 2, y + z.base, font, label, ' xml:space="preserve" text-anchor="middle"') +
       rangeMark(tank, start + (words + 0.25 + mark) * font, y + z.base - font * 0.36, font * mark);
   }
 
   function tankCell(tank, x, y, current, z) {
     const T = TABLE, col = look(tank.color), waiting = tank.x === null;
-    const word = str => text(x + T.cell / 2, y + z.row / 2 + z.font * 0.4, z.font * 1.2, str, ' text-anchor="middle" fill="var(--grey8)"');
+    const word = str => text(x + z.cellWide / 2, y + z.row / 2 + z.font * 0.4, z.font * 1.2, str, ' text-anchor="middle" fill="var(--grey8)"');
     return `<g data-tank="${esc(tank.id)}" class="${current ? 'current' : ''}${onBoard(tank) ? ' ranged' : ''}">` +
       `<title>${esc(tankName(tank))}: ${waiting ? 'not placed yet' : tank.alive ? `HP ${tank.hp} of ${Rules.MAX_HP}, range ${tank.range}. ${rangeTip([tank])}` : 'destroyed'}</title>` +
-      `<rect x="${x}" y="${y}" width="${T.cell}" height="${z.row}" ` +
+      `<rect x="${x}" y="${y}" width="${z.cellWide}" height="${z.row}" ` +
       (current ? `fill="${col.pick}" stroke="${col.line}" stroke-width="7"/>` : `fill="var(--paper)" ${OUTLINE}/>`) +
       (waiting ? word('not placed') : tank.alive ? cellStars(tank, x, y, z) +
         cellStats(tank, x, y, z)
@@ -524,18 +545,18 @@ const UI = (function () {
   function tankTable(state, ctx) {
     const T = TABLE, players = tableOrder(state), z = sizesOf(state);
     const cur = state.phase === 'playing' ? state.players[state.turn] : null, placer = Rules.placerOf(state);
-    const column = n => T.x + T.name + (n - 1) * T.cell;
+    const column = n => T.x + z.nameWide + (n - 1) * z.cellWide;
     const box = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="var(--paper)" ${OUTLINE}/>`;
     const mine = players.find(p => p.id === ctx.myId) || players[0];           // whose colour the header pictures take
     let s = '';
-    for (const n of [1, 2]) {
-      s += box(column(n), T.y, T.cell, z.head) +
-        `<g transform="translate(${column(n) + T.cell / 2} ${T.y + z.head / 2}) scale(${Math.min(1, (z.head - 12) / 110)})">` +
+    for (let n = 1; n <= Rules.rulesOf(state).tanks; n++) {
+      s += box(column(n), T.y, z.cellWide, z.head) +
+        `<g transform="translate(${column(n) + z.cellWide / 2} ${T.y + z.head / 2}) scale(${Math.min(1, (z.head - 12) / 110)})">` +
         `<title>Tank #${n}</title>${tankInner(mine.color, n, 180)}</g>`;
     }
     let chosen = '';                                  // drawn last, so its border stays on top
     players.forEach((player, i) => {
-      const y = T.y + z.head + i * z.row, middle = y + z.row / 2, centre = T.x + T.name / 2;
+      const y = T.y + z.head + i * z.row, middle = y + z.row / 2, centre = T.x + z.nameWide / 2;
       const tanks = state.players.filter(p => Rules.ownerOf(p) === player.id);
       const place = tanks.every(p => !p.alive) || state.phase === 'over' ? Rules.placement(state, player.id) : null;
       const col = look(player.color), tall = Math.min(62, z.row - 40);
@@ -543,11 +564,11 @@ const UI = (function () {
       const ranged = tanks.filter(onBoard);
       s += `<g${ranged.length ? ` class="ranged" data-owner="${esc(player.id)}"` : ''}>` +
         (ranged.length ? `<title>${esc(player.name)}. ${rangeTip(ranged)}</title>` : '') +
-        box(T.x, y, T.name, z.row) +
-        (player.id === placer ? `<rect x="${T.x + 4}" y="${y + 4}" width="${T.name - 8}" height="${z.row - 8}" fill="none" stroke="${col.line}" stroke-width="8"/>` : '') +
+        box(T.x, y, z.nameWide, z.row) +
+        (player.id === placer ? `<rect x="${T.x + 4}" y="${y + 4}" width="${z.nameWide - 8}" height="${z.row - 8}" fill="none" stroke="${col.line}" stroke-width="8"/>` : '') +
         `<g${tanks.some(p => p.alive) ? '' : ' opacity=".4"'}>` +
         `<rect x="${T.x + 12}" y="${middle - tall / 2}" width="150" height="${tall}" fill="${col.name}"/>` +
-        `<text class="tagtxt" data-max="${T.name - 36}" data-center="${centre}" x="${T.x + 18}" y="${middle + z.name * 0.35}" font-size="${z.name}" fill="${col.text}">${esc(player.name)}</text>` +
+        `<text class="tagtxt" data-max="${z.nameWide - 36}" data-center="${centre}" x="${T.x + 18}" y="${middle + z.name * 0.35}" font-size="${z.name}" fill="${col.text}">${esc(player.name)}</text>` +
         text(centre, Math.min(middle + 70, y + z.row - 6), Math.min(34, z.row * 0.2), note, ' text-anchor="middle"') +
         `</g></g>`;
       for (const t of tanks) {
@@ -871,7 +892,7 @@ const UI = (function () {
       const who = esc(state.players.find(p => Rules.ownerOf(p) === Rules.placerOf(state)).name);
       head = !ctx.canAct ? `${who} is placing` : ctx.isLocal ? `${who} places` : 'Place your tanks';
       hint = !ctx.canAct ? 'The turn order is shown once every tank is down.'
-        : ctx.draft < 2 ? `Click a dotted square for tank ${ctx.draft + 1}.` : 'Commit to lock them in, or Undo.';
+        : ctx.draft < Rules.rulesOf(state).tanks ? `Click a dotted square for tank ${ctx.draft + 1}.` : 'Commit to lock them in, or Undo.';
     } else if (over && !ctx.canAct) {
       head = champion ? `${esc(champion.name)} wins!` : 'Draw!';
       hint = 'Game over.';
@@ -905,7 +926,7 @@ const UI = (function () {
     } else {
       s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
       s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
-      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === 2), 'Lock in your actions and end your turn');
+      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === Rules.rulesOf(state).tanks), 'Lock in your actions and end your turn');
     }
     if (placing && ctx.review === null) return s + text(3630, 1500, 36, 'Any empty square outside the grey centre.');
     const all = placing ? [] : buttons(state, ctx, cur), step = all.length > 4 ? 84 : 100;   // five buttons sit closer together
@@ -937,12 +958,22 @@ const UI = (function () {
     const buttons = [
       !ctx.isLocal && ['copy', 'Copy invite link', true],
       ['past', 'Past games', true],
-      me && torus && ['view', centred ? 'View: your tanks centred' : 'View: standard', true],
       ranges,
       ctx.alerts !== null && ctx.alerts !== undefined && ['alerts', ctx.alerts ? 'Turn alerts: on' : 'Turn alerts: off', true],
       ctx.discord !== null && ctx.discord !== undefined && ['discord', ctx.discord ? 'Discord pings: on' : 'Discord pings: off', true]
     ].filter(Boolean);
     return s + infoButtons(buttons);
+  }
+
+  // The View button, above the middle of the board. Only a player on a board that wraps has it. On a small screen
+  // it is as big as the buttons beside the table are there. The space it needs is added above everything else.
+  const hasView = (state, ctx) => torus && !ctx.replay && state.players.some(p => Rules.ownerOf(p) === ctx.myId);
+  const viewSize = () => (layout === 'wide' ? 1 : 1.44);
+  const viewSpace = () => (viewShown ? 58 * viewSize() + 6 : 0);
+  function viewMarkup() {
+    const k = viewSize(), w = 420 * k, h = 58 * k, x = BX + (SPAN - w) / 2, y = BY - 16 - h;
+    return `<g class="btn" data-btn="view"><rect class="panel" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
+      text(BX + SPAN / 2, y + 40 * k, 30 * k, centred ? 'View: your tanks centred' : 'View: standard', ' text-anchor="middle"') + `</g>`;
   }
 
   // The buttons left of the table. Six of them end above the rules panel, even with 2 players.
@@ -1104,7 +1135,7 @@ const UI = (function () {
   // tall: everything in one column, the board first. side: the board with the actions and table beside it
   // (sized so that row fits the screen's height), and the rules and log below.
   function placements() {
-    const board = { x: 1560, y: 30, w: 2020, h: 2010 };
+    const board = { x: 1560, y: 30 - viewSpace(), w: 2020, h: 2010 + viewSpace() };
     const actions = { x: 3580, y: 1390, w: 1260, h: 580 };
     const log = { x: 3580, y: 40, w: 1260, h: 1340 };
     const top = { x: 100, y: 30, w: 1400, h: rulesTop - 50 };
@@ -1122,11 +1153,11 @@ const UI = (function () {
     const right = 1720, rx = 2060;
     let y = put('r-actions', actions, rx, 0, right) + 30;
     put('r-top', top, rx, y, right);
-    const below = 2050;
+    const row = 2040 + viewSpace(), below = row + 10;
     const h1 = put('r-rules', rules, 0, below, 1820);
     const h2 = put('r-log', log, 1860, below, rx + right - 1860);
     put('r-board', board, 0, 0, 2020);
-    return { out, w: rx + right, h: Math.max(h1, h2) + 20, row: 2040 };
+    return { out, w: rx + right, h: Math.max(h1, h2) + 20, row };
   }
 
   function applyLayout() {
@@ -1134,7 +1165,7 @@ const UI = (function () {
     document.body.classList.toggle('small', layout !== 'wide');
     if (layout === 'wide') {
       for (const id of ids) layers[id].removeAttribute('transform');
-      svg.setAttribute('viewBox', '0 0 4904 2060');
+      svg.setAttribute('viewBox', `0 ${-viewSpace()} 4904 ${2060 + viewSpace()}`);
       svg.style.width = svg.style.height = '';
       return;
     }
@@ -1179,6 +1210,8 @@ const UI = (function () {
     layers.rounds.innerHTML = text(113, 202, 34, state.phase === 'placing' ? 'Set-up' : `Round ${state.round}`);   // on the same left edge as Room and You, 60 above Room
     layers.turns.innerHTML = turnsMarkup(state, ctx);
     layers.info.innerHTML = infoMarkup(state, ctx);
+    viewShown = hasView(state, ctx);
+    layers.view.innerHTML = viewShown ? viewMarkup() : '';
     highlights(state, ctx, cur);
     layers.fills.innerHTML = rangeFillMarkup(state);
     layers.gain.innerHTML = gainMarkup(state, ctx);

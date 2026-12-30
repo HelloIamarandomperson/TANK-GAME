@@ -22,6 +22,9 @@
       --blackstar: #000; --starline: #e9ebee; --bluestar: #5aa9ff; --red: #ff5c5c; --warn: #ff8080; --dot: #e9ebee;
       --grey5: #a9aeb7; --grey6: #a9aeb7; --grey7: #a0a5ae; --grey8: #9298a2; --grey9: #737985; --greya: #6b717c; --greyb: #4a4f58; --greyc: #4a4f58; --greyd: #3a3e46; --greye: #30343b;
     }
+    /* said outright, not left to how each browser colours links and form fields in the dark */
+    :root[data-theme="dark"] a { color: var(--bluestar); }
+    :root[data-theme="dark"] button:not(:disabled), :root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { color: var(--ink); }
     html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
 
     /* ---- lobby + dialogs (plain white boxes with a thin black outline, like the board panels) ---- */
@@ -151,7 +154,7 @@
         </div>
         <p id="pickLabel">Choose your tank:</p>
         <div id="pickList" class="picks"></div>
-        <p><label>Board size <select id="mapSelect"></select></label> <span class="hint">(the host chooses)</span></p>
+        <p><label>Board size <select id="mapSelect" hidden></select></label> <span id="mapSize"></span></p>
         <ul id="roster"></ul>
         <p><label>Discord webhook (optional)<br><input id="hookInput" type="url" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><br><span id="hookHint" class="hint"></span></p>
         <p><button id="startBtn" disabled>Start game</button> <button id="leaveBtn" hidden>Leave lobby</button> <button id="sitBtn" hidden>Take a seat</button></p>
@@ -250,14 +253,14 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=19"></script>
-  <script src="designs.js?v=19"></script>
-  <script src="rules.js?v=19"></script>
-  <script src="replay.js?v=19"></script>
-  <script src="lobby.js?v=19"></script>
-  <script src="discord.js?v=19"></script>
-  <script src="ui.js?v=19"></script>
-  <script src="game.js?v=19"></script>
-  <script src="viewer.js?v=19"></script>
+  <script src="art.js?v=21"></script>
+  <script src="designs.js?v=21"></script>
+  <script src="rules.js?v=21"></script>
+  <script src="replay.js?v=21"></script>
+  <script src="lobby.js?v=21"></script>
+  <script src="discord.js?v=21"></script>
+  <script src="ui.js?v=21"></script>
+  <script src="game.js?v=21"></script>
+  <script src="viewer.js?v=21"></script>
 </body>
 </html>

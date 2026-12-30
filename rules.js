@@ -39,7 +39,7 @@
     // torus: the board wraps round both ways, and its size is chosen per game. place: players put their own
     // tanks down first. greyRounds: the grey zone is gone after this round. farGive: stars can be given to
     // an opponent at any distance.
-    3: { turnAp: 1, greyAp: 2, tanks: 2, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true }
+    3: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true }
   };
   const MIN_SIZE = 7, MAX_SIZE = 20;
   const NEWER = 'This needs a newer version of the game. Refresh the page.';
@@ -78,7 +78,7 @@
     return !!z && x >= z.min && x <= z.max && y >= z.min && y <= z.max;
   }
   const turnAp = (s, p) => (isGrey(s, p.x, p.y) ? rulesOf(s).greyAp : rulesOf(s).turnAp);
-  const defaultSize = players => Math.min(MAX_SIZE, Math.max(MIN_SIZE, players + 5));   // 2 players: 7
+  const defaultSize = players => Math.min(MAX_SIZE, Math.max(MIN_SIZE, 2 * players + 3));   // 2 players: 7, then 2 more each
 
   // Turret angle in degrees for the tank art (0 = barrel pointing down the screen).
   // A gun starts aimed at the centre of the board, and only shooting turns it.
@@ -133,7 +133,7 @@
     return free;
   }
 
-  // One player's placement turn: both tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
+  // One player's placement turn: all their tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
   function place(s, action) {
     if (action.type !== 'place') return fail('Tanks are still being placed.');
     if (action.by !== placerOf(s)) return fail('It is not your turn.');
@@ -238,7 +238,7 @@
   //   's' shot (target seat, x, y)   't' gave 1 AP (target seat, x, y)   'r' range (new range)
   //   'k' destroyed (x, y)   'w' won   'p' passed (committed without acting)
   // Version 2 adds: 't' ends with 1 if a blue star arrived; 'd' detonated (x, y, seats damaged); 'z' a draw.
-  // Version 3 adds, in round 0: 'o' put tanks down (seat of the first tank, x, y, x, y).
+  // Version 3 adds, in round 0: 'o' put tanks down (seat of the first tank, then x, y for each tank).
   const LOG_LIMIT = 1000;               // oldest entries are dropped beyond this
 
   function record(s, ev, action, round, turn) {

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2327.45 790.25 128 128" width="512" height="512">
+  <!-- A spare tank shape, not used in the game: round hull, square turret, twin guns. Kept for a possible 4th tank. -->
+  <path d="M2342.45 854.25a49 49 0 1 0 98 0a49 49 0 1 0 -98 0Z" fill="#6aa84f" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+  <path d="m2335.861 802.52997l23.149658 0l0 103.49603l-23.149658 0z" fill="#38761d" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+  <path d="m2423.861 802.52997l23.149658 0l0 103.49603l-23.149658 0z" fill="#38761d" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M2367.45 830.25h48v48h-48Z" fill="#38761d" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+  <path d="M2375.45 878.25h11v29h-11ZM2396.45 878.25h11v29h-11Z" fill="#6aa84f" stroke="#000" stroke-width="1" stroke-linejoin="round"/>
+</svg>
