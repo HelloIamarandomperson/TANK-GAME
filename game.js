@@ -114,7 +114,7 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=18') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=19') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
@@ -598,7 +598,7 @@
     const row = (m, note, removable) => {
       const li = document.createElement('li');
       const chip = m.color ? UI.tankChip(m.color, 44) : '<svg width="44" height="40"></svg>';
-      const bg = m.color ? Designs.look(m.color).tag : '#eee';
+      const bg = m.color ? Designs.look(m.color).tag : 'var(--greye)';
       li.innerHTML = `<span>${chip}</span><span class="tag" style="background:${bg}"></span><em></em>`;
       li.querySelector('.tag').textContent = m.name;
       if (m.color) li.querySelector('.tag').style.color = Designs.look(m.color).text;
@@ -671,7 +671,7 @@
         const b = document.createElement('button');
         const chip = s.color ? UI.tankChip(s.color, 36) : '<svg width="36" height="32"></svg>';
         b.innerHTML = `<span>${chip}</span><span class="tag"></span><em></em>`;
-        b.querySelector('.tag').style.background = s.color ? Designs.look(s.color).tag : '#eee';
+        b.querySelector('.tag').style.background = s.color ? Designs.look(s.color).tag : 'var(--greye)';
         b.querySelector('.tag').textContent = s.name;
         if (s.color) b.querySelector('.tag').style.color = Designs.look(s.color).text;
         b.querySelector('em').textContent = [s.color ? colorName(s.color) + ' tank' : 'no tank yet',
