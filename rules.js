@@ -41,6 +41,7 @@
     // an opponent at any distance.
     3: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true },
     // hydra: tanks are put down one at a time, in the order of a hydra draft (hydraOrder), not all at once.
+    // The order, the replays and the screen follow `tanks`, whatever it is. To change it, add a new version.
     4: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, hydra: true, greyRounds: 8, farGive: true }
   };
   const MIN_SIZE = 7, MAX_SIZE = 20;
@@ -92,7 +93,7 @@
   // tanks, so that going round the list is the turn order; `owner` says whose it is.
   // From version 3 the roster is still in turn order, and options = { size, placeOrder }: the board size and the
   // order (player ids) in which tanks are put down. The turn order is not shown until they all are.
-  // From version 4 the state's placeOrder names whoever places each single tank, so every player is in it 3 times.
+  // From version 4 the state's placeOrder names whoever places each single tank, so every player is in it once per tank.
   function createGame(roster, startedAt, version = VERSION, options = {}) {
     if (!roster || roster.length < 2) throw new Error('Need at least 2 players');
     const rules = RULESETS[version], seats = roster.slice(0, rules.seats || 4), players = [];
@@ -104,7 +105,7 @@
           x, y, hp: MAX_HP, range: START_RANGE, ap: 0,
           alive: true, diedAt: 0, facing: rules.place ? 0 : facingTo(6 - x, 6 - y)
         };
-        if (rules.tanks > 1) Object.assign(tank, { id: r.id + '/' + (t + 1), owner: r.id, num: t + 1, blue: 0 });
+        if (version > 1) Object.assign(tank, { id: r.id + '/' + (t + 1), owner: r.id, num: t + 1, blue: 0 });
         players.push(tank);
       });
     }
