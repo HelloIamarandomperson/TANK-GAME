@@ -13,9 +13,10 @@ browser as static files; players only exchange small game-state messages through
 4. The first player in the room is the host. Press **Start game** once everyone is in (2 to 8 players).
    The lobby is saved, so it can fill up over a day: closing the page keeps your seat, tank and host role, and
    typing the same name when you come back takes them again (if more than one away seat has that name, you
-   pick which is yours, or ask for a new seat). While the host is away, anyone seated who is
-   online can start. **Leave lobby** gives up your seat, and the host can **Remove** a seat. The first 8 seats
-   play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
+   pick which is yours, or ask for a new seat). Only the host can start the game, or press **Play again** after
+   it, and nobody else becomes host: while the host is away everyone waits, and if they never come back you need a
+   new room. **Leave lobby** gives up your seat (a host who takes a seat again is still the host), and the host can
+   **Remove** a seat. The first 8 seats play; anyone after them watches until a seat frees up. (This needs the Ably channel rule in "Playing over
    days or weeks", or the saved lobby only lasts a couple of minutes once everyone has gone.)
 
 Extra things:

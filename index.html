@@ -157,7 +157,7 @@
         <p><label>Board size <select id="mapSelect" hidden></select></label> <span id="mapSize"></span></p>
         <ul id="roster"></ul>
         <p><label>Discord webhook (optional)<br><input id="hookInput" type="url" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."></label><br><span id="hookHint" class="hint"></span></p>
-        <p><button id="startBtn" disabled>Start game</button> <button id="leaveBtn" hidden>Leave lobby</button> <button id="sitBtn" hidden>Take a seat</button></p>
+        <p><button id="startBtn" disabled>Start game</button> <button id="leaveBtn" hidden>Leave lobby</button> <button id="sitBtn" hidden>Take a seat</button> <button id="hostBtn" hidden>Host this room again</button></p>
         <p id="lobbyHint" class="hint"></p>
         <p id="lobbyWarn"></p>
       </div>
@@ -223,6 +223,7 @@
     <div class="box">
       <h2 id="overTitle"></h2>
       <p id="overSub">Last tank standing.</p>
+      <p id="overHost" hidden></p>
       <p><button id="againBtn">Play again</button> <button id="shareBtn">Copy replay</button> <button id="closeBtn">Close</button></p>
     </div>
   </div>
@@ -253,14 +254,14 @@
   <!-- ?v=: change it with each release, so browsers fetch the new files together instead of mixing in cached old ones -->
   <script src="ably.min.js"></script>
   <script src="config.js"></script>
-  <script src="art.js?v=23"></script>
-  <script src="designs.js?v=23"></script>
-  <script src="rules.js?v=23"></script>
-  <script src="replay.js?v=23"></script>
-  <script src="lobby.js?v=23"></script>
-  <script src="discord.js?v=23"></script>
-  <script src="ui.js?v=23"></script>
-  <script src="game.js?v=23"></script>
-  <script src="viewer.js?v=23"></script>
+  <script src="art.js?v=24"></script>
+  <script src="designs.js?v=24"></script>
+  <script src="rules.js?v=24"></script>
+  <script src="replay.js?v=24"></script>
+  <script src="lobby.js?v=24"></script>
+  <script src="discord.js?v=24"></script>
+  <script src="ui.js?v=24"></script>
+  <script src="game.js?v=24"></script>
+  <script src="viewer.js?v=24"></script>
 </body>
 </html>
