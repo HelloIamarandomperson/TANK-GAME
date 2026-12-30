@@ -749,4 +749,45 @@ test('v3: looking back replays the placing and every turn, also after the log is
   assert.deepEqual(last.players.map(p => [p.x, p.y, p.range]), s.players.map(p => [p.x, p.y, p.range]));
 });
 
+// ---- version 4: tanks placed one at a time, in a hydra draft ----
+const v4 = (n, opts) => R.createGame(people(n), 1, 4, opts);
+const letters = (n, rounds) => {
+  const all = R.hydraOrder('ABCDEFGH'.slice(0, n).split(''), rounds).join('');
+  return Array.from({ length: rounds }, (_, i) => all.slice(i * n, i * n + n)).join(' ');
+};
+
+test('v4: the hydra draft gives the orders in its write-up, and starts over after six rounds', () => {
+  assert.equal(letters(4, 6), 'ABCD DCBA DCBA ABCD CBDA ADBC');
+  assert.equal(letters(5, 6), 'ABCDE EDCBA EDCBA ABCDE CDBEA AEBDC');
+  assert.equal(letters(4, 8), 'ABCD DCBA DCBA ABCD CBDA ADBC ABCD DCBA');
+});
+
+test('v4: the placing order for 2 to 8 players with 3 tanks each', () => {
+  const orders = { 2: 'AB BA BA', 3: 'ABC CBA CBA', 4: 'ABCD DCBA DCBA', 5: 'ABCDE EDCBA EDCBA', 6: 'ABCDEF FEDCBA FEDCBA',
+    7: 'ABCDEFG GFEDCBA GFEDCBA', 8: 'ABCDEFGH HGFEDCBA HGFEDCBA' };
+  for (const n in orders) {
+    assert.equal(letters(+n, 3), orders[n]);
+    let s = v4(+n), seen = '';
+    while (s.phase === 'placing') {
+      seen += 'ABCDEFGH'[R.placerOf(s).slice(1)];
+      s = act(s, R.placerOf(s), 'place', { cells: [R.placeTargets(s)[0]] });
+    }
+    assert.equal(seen, orders[n].replace(/ /g, ''));
+    assert.ok(s.players.every(p => p.x !== null));
+    assert.deepEqual([s.turn, s.round, s.players[0].ap], [0, 1, 1]);      // play still starts with the first player's #1
+  }
+});
+
+test('v4: one tank a turn, #1 then #2 then #3, by whoever is up', () => {
+  let s = v4(2, { placeOrder: ['p1', 'p0'] });
+  assert.equal(R.apply(s, { by: 'p0', type: 'place', cells: cells([0, 0]) }).ok, false);
+  assert.equal(R.apply(s, { by: 'p1', type: 'place', cells: cells([0, 0], [1, 0], [2, 0]) }).ok, false);
+  for (const [by, x] of [['p1', 0], ['p0', 1], ['p0', 2], ['p1', 3], ['p0', 4], ['p1', 5]]) s = act(s, by, 'place', { cells: cells([x, 0]) });
+  assert.deepEqual(['p0/1', 'p0/2', 'p0/3', 'p1/1', 'p1/2', 'p1/3'].map(id => R.byId(s, id).x), [1, 2, 4, 0, 3, 5]);
+  assert.equal(s.phase, 'playing');
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => R.rewind(s, i).players.filter(p => p.x !== null).length), [1, 2, 3, 4, 5, 6]);
+  const back = R.rewind(s, 3);
+  assert.deepEqual([back.phase, R.placerOf(back), back.placeOrder], ['placing', 'p0', s.placeOrder]);
+});
+
 console.log(`\n${passed} passed`);

@@ -1,4 +1,4 @@
-// Tank Tactics rules engine (versions 1 to 3; 3 is "v2.5" on screen). Pure functions, no DOM and no network, so it can
+// Tank Tactics rules engine (versions 1 to 4; 3 and 4 are "v2.5" on screen). Pure functions, no DOM and no network, so it can
 // be unit tested with `node rules.test.js` and shared by every client.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -30,7 +30,7 @@
   //   1. add 1 to VERSION and give RULESETS a new entry, leaving the older entries exactly as they are;
   //   2. wherever behaviour differs, choose by the game's version (rulesOf), in apply, rewind, replay.js and ui.js;
   //   3. keep the old version 1 replay in replay.test.js passing, and add one for the new version.
-  const VERSION = 3;                          // what new games are started with
+  const VERSION = 4;                          // what new games are started with
   const RULESETS = {
     // turnAp / greyAp: stars gained at the start of a turn, normally and in the grey zone. tanks: per player.
     // maxBlack: the most black stars one tank can hold. detonate: whether tanks can blow themselves up.
@@ -39,7 +39,9 @@
     // torus: the board wraps round both ways, and its size is chosen per game. place: players put their own
     // tanks down first. greyRounds: the grey zone is gone after this round. farGive: stars can be given to
     // an opponent at any distance.
-    3: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true }
+    3: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, greyRounds: 8, farGive: true },
+    // hydra: tanks are put down one at a time, in the order of a hydra draft (hydraOrder), not all at once.
+    4: { turnAp: 1, greyAp: 2, tanks: 3, maxBlack: 6, detonate: true, seats: 8, torus: true, place: true, hydra: true, greyRounds: 8, farGive: true }
   };
   const MIN_SIZE = 7, MAX_SIZE = 20;
   const NEWER = 'This needs a newer version of the game. Refresh the page.';
@@ -90,6 +92,7 @@
   // tanks, so that going round the list is the turn order; `owner` says whose it is.
   // From version 3 the roster is still in turn order, and options = { size, placeOrder }: the board size and the
   // order (player ids) in which tanks are put down. The turn order is not shown until they all are.
+  // From version 4 the state's placeOrder names whoever places each single tank, so every player is in it 3 times.
   function createGame(roster, startedAt, version = VERSION, options = {}) {
     if (!roster || roster.length < 2) throw new Error('Need at least 2 players');
     const rules = RULESETS[version], seats = roster.slice(0, rules.seats || 4), players = [];
@@ -112,11 +115,22 @@
     if (!rules.place) { startTurn(s); return s; }
     const size = options.size || defaultSize(seats.length);
     if (!(size >= MIN_SIZE && size <= MAX_SIZE && size === Math.floor(size))) throw new Error('The board must be 7 to 20 squares across');
-    const placeOrder = options.placeOrder || seats.map(r => r.id);
-    return Object.assign(s, { size, placeOrder: placeOrder.slice(), placing: 0, phase: 'placing' });
+    const drawn = [...new Set(options.placeOrder || seats.map(r => r.id))];     // each player once, as drawn
+    return Object.assign(s, { size, placeOrder: rules.hydra ? hydraOrder(drawn, rules.tanks) : drawn, placing: 0, phase: 'placing' });
   }
 
-  // ---- putting tanks down (version 3) ----
+  // ---- putting tanks down (from version 3) ----
+  // The hydra draft, from Matt Parker's Stand-up Maths: a simpler Thue-Morse order. For ABCD the rounds are
+  //   snake ABCD DCBA, reverse snake DCBA ABCD, inside out CBDA, outside in ADBC, then the same again.
+  // Written up at https://gametek.substack.com/p/hail-hydra. ids = the drawn order; returns who picks each time.
+  function hydraOrder(ids, rounds) {
+    const back = ids.slice().reverse();
+    const outsideIn = ids.map((_, i) => (i % 2 ? back : ids)[Math.floor(i / 2)]), insideOut = outsideIn.slice().reverse();
+    const cycle = [ids, back, back, ids, insideOut, outsideIn], order = [];
+    for (let r = 0; r < rounds; r++) order.push(...cycle[r % cycle.length]);
+    return order;
+  }
+  const placeCount = s => (rulesOf(s).hydra ? 1 : rulesOf(s).tanks);       // how many tanks go down in one turn
   const placerOf = s => (s.phase === 'placing' ? s.placeOrder[s.placing] : null);
 
   // The squares a tank may be put on: empty and not grey, right beside an opponent's is fine.
@@ -133,12 +147,13 @@
     return free;
   }
 
-  // One player's placement turn: all their tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
+  // One player's placement turn: their next tank, or in version 3 all their tanks at once. action: { by: player id, type: 'place', cells: [{x, y}] }
   function place(s, action) {
     if (action.type !== 'place') return fail('Tanks are still being placed.');
     if (action.by !== placerOf(s)) return fail('It is not your turn.');
-    const n = clone(s), mine = n.players.filter(p => ownerOf(p) === action.by), cells = action.cells || [];
-    if (cells.length !== mine.length) return fail('Place all your tanks.');
+    const n = clone(s), cells = action.cells || [];
+    const mine = n.players.filter(p => ownerOf(p) === action.by && p.x === null).slice(0, placeCount(s));
+    if (cells.length !== mine.length) return fail(mine.length > 1 ? 'Place all your tanks.' : 'Place one tank.');
     const taken = [];
     for (const c of cells) {
       if (!placeTargets(s, taken).some(t => t.x === c.x && t.y === c.y)) return fail('You cannot put a tank there.');
@@ -239,6 +254,7 @@
   //   'k' destroyed (x, y)   'w' won   'p' passed (committed without acting)
   // Version 2 adds: 't' ends with 1 if a blue star arrived; 'd' detonated (x, y, seats damaged); 'z' a draw.
   // Version 3 adds, in round 0: 'o' put tanks down (seat of the first tank, then x, y for each tank).
+  // Version 4: each 'o' is one tank (its seat, x, y).
   const LOG_LIMIT = 1000;               // oldest entries are dropped beyond this
 
   function record(s, ev, action, round, turn) {
@@ -588,6 +604,6 @@
   return {
     VERSION, RULESETS, NEWER, versionOf, rulesOf, ownerOf, starsOf, rosterOf, snapshot, tradeProblem, shootTargets,
     BOARD, MAX_HP, START_RANGE, MOVE_STEPS, COLORS, SPAWNS, SPAWNS2,
-    dist, inGrey, inBounds, sizeOf, gap, greyZone, isGrey, defaultSize, MIN_SIZE, MAX_SIZE, placerOf, placeTargets, giveTargets, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
+    dist, inGrey, inBounds, sizeOf, gap, greyZone, isGrey, defaultSize, MIN_SIZE, MAX_SIZE, placerOf, placeCount, hydraOrder, placeTargets, giveTargets, createGame, apply, preview, applyTurn, moveTargets, inRange, placement, ordinal, newer, byId, shuffle, FILES, square, rewind
   };
 });

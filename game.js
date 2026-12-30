@@ -96,7 +96,7 @@
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
       discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
-      targets: placing() && canAct() && pending.length < Rules.rulesOf(st).tanks ? Rules.placeTargets(st, pending) : []
+      targets: placing() && canAct() && pending.length < Rules.placeCount(st) ? Rules.placeTargets(st, pending) : []
     };
   }
 
@@ -114,14 +114,14 @@
   let alertsOn = canNotify() && Notification.permission === 'granted' && localStorage.getItem('tank_alerts') === 'on';
   let wasMyTurn = null;          // null until the first drawing, so opening the page never alerts
   // Phones (Android Chrome) only show notifications through a service worker, so one is used where there is one.
-  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=20') : Promise.reject(new Error('none')));
+  const worker = () => ('serviceWorker' in navigator ? navigator.serviceWorker.register('sw.js?v=21') : Promise.reject(new Error('none')));
   if (alertsOn) worker().catch(() => {});
 
   function turnAlert() {
     const mine = canAct();
     if (mine && wasMyTurn === false && alertsOn && document.hidden) {
       const c = cur(), title = 'Your turn - Tank Tactics';
-      const opts = { body: placing() ? `${c.name}: place your tanks in room ${room}.` : `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
+      const opts = { body: placing() ? `${c.name}: place your ${Rules.placeCount(st) > 1 ? 'tanks' : 'next tank'} in room ${room}.` : `${c.name}${c.num ? ' #' + c.num : ''} is up in room ${room}.`, tag: 'tank-' + room };
       const plain = () => { try { const n = new Notification(title, opts); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* not allowed here */ } };
       worker().then(() => navigator.serviceWorker.ready).then(reg => reg.showNotification(title, opts)).catch(plain);
     }
@@ -164,7 +164,7 @@
   // The set-up draft is just the squares picked, so it is shown by putting the tanks on them.
   function placedView() {
     if (!pending.length) return null;
-    const v = JSON.parse(JSON.stringify(st)), mine = v.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(st));
+    const v = JSON.parse(JSON.stringify(st)), mine = v.players.filter(p => Rules.ownerOf(p) === Rules.placerOf(st) && p.x === null);
     pending.forEach((c, i) => Object.assign(mine[i], { x: c.x, y: c.y }));
     return v;
   }
@@ -298,7 +298,7 @@
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
-    if (!canAct() || review !== null || (placing() && pending.length < Rules.rulesOf(st).tanks)) return;
+    if (!canAct() || review !== null || (placing() && pending.length < Rules.placeCount(st))) return;
     if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
     lockIn();
   }
@@ -324,7 +324,7 @@
   function onCell(x, y) {
     if (!canAct() || review !== null) return;
     if (placing()) {
-      if (pending.length >= Rules.rulesOf(st).tanks) message = 'All your tanks are down. Commit, or Undo.';
+      if (pending.length >= Rules.placeCount(st)) message = `${pending.length > 1 ? 'All your tanks are' : 'Your tank is'} down. Commit, or Undo.`;
       else if (!Rules.placeTargets(st, pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
       else { pending.push({ x, y }); redone = []; view = placedView(); message = ''; }
       render();
@@ -704,7 +704,7 @@
     const list = $('claimList');
     list.innerHTML = '';
     const players = Rules.rosterOf(st);             // in turn order, which stays hidden during the set-up
-    for (const p of placing() ? st.placeOrder.map(id => players.find(q => q.id === id)) : players) {
+    for (const p of placing() ? [...new Set(st.placeOrder)].map(id => players.find(q => q.id === id)) : players) {
       const b = document.createElement('button');
       const online = present.has(p.id) && p.id !== myId;
       b.innerHTML = `<span>${UI.tankChip(p.color, 36)}</span><span class="tag" style="background:${Designs.look(p.color).tag};color:${Designs.look(p.color).text}"></span><em></em>`;
