@@ -20,7 +20,7 @@ function randomGame(seed, players, version = R.VERSION) {
   let s = R.createGame(roster, 1700000000000 + seed, version);
   while (s.phase === 'placing') {
     const by = R.placerOf(s), cells = [];
-    while (cells.length < R.rulesOf(s).tanks) cells.push(pick(R.placeTargets(s, cells)));
+    while (cells.length < R.placeCount(s)) cells.push(pick(R.placeTargets(s, cells)));
     s = R.applyTurn(s, [{ by, type: 'place', cells }]).state;
   }
   for (let turns = 0; s.phase === 'playing' && turns < 250; turns++) {
@@ -190,4 +190,21 @@ const winnerSeat = s => s.players.findIndex(p => R.ownerOf(p) === s.winner);
   same.deepEqual(back.players.map(p => [p.x, p.y, p.range, p.color]), s.players.map(p => [p.x, p.y, p.range, p.color]));
   same.deepEqual(V.rewind(back, 0).players.filter(p => p.x !== null).length, 3);
   console.log('ok   version 3 replay: placing, board size and custom designs');
+
+  // version 4: one tank at a time, in a hydra draft
+  s = V.createGame(['a', 'b', 'c'].map(id => ({ id, name: id })), 5, 4, { placeOrder: ['c', 'a', 'b'] });
+  const put = () => { s = V.applyTurn(s, [{ by: V.placerOf(s), type: 'place', cells: [V.placeTargets(s)[0]] }]).state; };
+  for (let i = 0; i < 4; i++) put();
+  back = await P.unpack(await P.pack(s));
+  same.deepEqual([back.phase, back.placing, back.placeOrder.join()], ['placing', 4, 'p3,p1,p2,p2,p1,p3,p2,p1,p3']);
+  same.equal(V.placerOf(back), 'p1');
+  const bad = P.compact(s);
+  bad.q = [2, 0, 1, 2, 0, 1, 2, 0, 1];                  // not a hydra draft
+  same.throws(() => P.expand(bad));
+  while (s.phase === 'placing') put();
+  s = V.applyTurn(s, [{ by: s.players[s.turn].id, type: 'range' }]).state;
+  back = await P.unpack(await P.pack(s));
+  same.deepEqual(back.players.map(p => [p.x, p.y, p.range]), s.players.map(p => [p.x, p.y, p.range]));
+  same.equal(V.rewind(back, 4).players.filter(p => p.x !== null).length, 5);
+  console.log('ok   version 4 replay: tanks placed one at a time in a hydra draft');
 })().catch(e => { console.error(e); process.exit(1); });

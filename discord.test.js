@@ -24,6 +24,8 @@ test('the message names whose turn it is', () => {
 test('while tanks are being placed, the message names who places next', () => {
   const s = R.createGame([{ id: 'a', name: 'Ann' }, { id: 'b', name: 'Bob' }], 1, 3, { placeOrder: ['b', 'a'] });
   assert.equal(D.text(s, 'R'), '**Bob**, it is your turn to place your tanks, room R');
+  const h = R.createGame([{ id: 'a', name: 'Ann' }, { id: 'b', name: 'Bob' }], 1, 4, { placeOrder: ['b', 'a'] });
+  assert.equal(D.text(h, 'R'), '**Bob**, it is your turn to place a tank, room R');
 });
 
 test('a finished game names the winner or says draw, and names cannot format or mention', () => {
