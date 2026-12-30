@@ -142,6 +142,25 @@
         <p><label for="nameInput">Your name</label></p>
         <div class="row">
           <input id="nameInput" maxlength="10" autocomplete="off" placeholder="Name">
+		<script>
+  		const input = document.getElementById('nameInput');
+ 		 const maxWidth = 160; // Maximum text width in pixels. Able to handle 10 'm's
+
+		  // Create an invisible canvas to measure text width
+		  const canvas = document.createElement('canvas');
+ 		 const context = canvas.getContext('2d');
+
+ 		 input.addEventListener('input', function () {
+ 		   // Match the canvas font to the input's exact CSS font
+ 		   const style = window.getComputedStyle(input);
+		    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+		
+  		  // Trim characters from the end until the text fits within maxWidth
+ 		   while (context.measureText(input.value).width > maxWidth) {
+  		    input.value = input.value.slice(0, -1);
+		    }
+ 		 });
+		</script>
           <button id="joinBtn">Join</button>
         </div>
       </div>
