@@ -10,14 +10,14 @@
   <style>
     /* Every colour that changes between light and dark. greyN is the light page's #NNN. */
     :root {
-      --paper: #fff; --ink: #000; --grid: #000; --centre: #d9d9d9; --hi: #ffff00; --hover: .94;
+      --paper: #fff; --ink: #000; --tankline: #000; --grid: #000; --centre: #d9d9d9; --hi: #ffff00; --hover: .94;
       --veil: rgba(255, 255, 255, .8); --tag: rgba(255, 255, 255, .85);
       --blackstar: #000; --starline: none; --bluestar: #1a73e8; --red: #e00000; --warn: #b00; --dot: #222;
       --grey5: #555; --grey6: #666; --grey7: #777; --grey8: #888; --grey9: #999; --greya: #aaa; --greyb: #bbb; --greyc: #ccc; --greyd: #ddd; --greye: #eee;
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --paper: #1b1d21; --ink: #e9ebee; --grid: #5d636d; --centre: #43474f; --hi: #5c5000; --hover: 1.5;
+      --paper: #1b1d21; --ink: #e9ebee; --tankline: #757b86; --grid: #5d636d; --centre: #43474f; --hi: #5c5000; --hover: 1.5;
       --veil: rgba(0, 0, 0, .65); --tag: rgba(27, 29, 33, .85);
       --blackstar: #000; --starline: #e9ebee; --bluestar: #5aa9ff; --red: #ff5c5c; --warn: #ff8080; --dot: #e9ebee;
       --grey5: #a9aeb7; --grey6: #a9aeb7; --grey7: #a0a5ae; --grey8: #9298a2; --grey9: #737985; --greya: #6b717c; --greyb: #4a4f58; --greyc: #4a4f58; --greyd: #3a3e46; --greye: #30343b;
@@ -57,7 +57,7 @@
     #designTank { display: flex; justify-content: center; align-items: center; gap: 20px; }
     #designTank .tag { padding: 2px 8px; }
     #wheel { position: relative; width: min(280px, 70vw); aspect-ratio: 1; margin: 14px auto 18px; cursor: crosshair; touch-action: none; user-select: none; }
-    #wheelColours { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px #000;
+    #wheelColours { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px var(--tankline);
       background: radial-gradient(circle closest-side, #fff, rgba(255, 255, 255, 0)), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
     #wheelKnob, .mark { position: absolute; box-sizing: border-box; transform: translate(-50%, -50%); border-radius: 50%; }
     #wheelKnob { width: 26px; height: 26px; border: 4px solid #fff; box-shadow: 0 0 0 1px #000; }

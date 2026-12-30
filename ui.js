@@ -16,6 +16,7 @@ const UI = (function () {
   const BLUE_STAR = 'var(--bluestar)', BLACK_STAR = 'var(--blackstar)', INK = 'var(--ink)', PAPER = 'var(--paper)', RED = 'var(--red)';
 
   const OUTLINE = 'stroke="var(--ink)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round"';
+  const TANK_LINE = OUTLINE.replace('--ink', '--tankline');  // round tanks: softer than the panels' lines in the dark
 
   const STAR_LINE = ' stroke="var(--starline)" stroke-width="2"';    // black stars get a light edge in the dark
 
@@ -167,7 +168,7 @@ const UI = (function () {
     if (pattern === 'dots') for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) q += `<circle cx="${cx + i * 22}" cy="${cy + j * 22}" r="6.5" fill="${ink}"/>`;
     if (pattern === 'diagonal') for (let x = -120; x <= 120; x += 32) q += `<path d="M${cx + x} ${cy - 55}h15l-110 110h-15z" fill="${ink}"/>`;
     if (pattern === 'half') q = bar(-55, -55, 55, 110);
-    return `<clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})">${q}</g><path d="${body}" fill="none" ${OUTLINE}/>`;
+    return `<clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})">${q}</g><path d="${body}" fill="none" ${TANK_LINE}/>`;
   }
 
   // num = which of a player's tanks (none in version 1); facing = a fixed gun angle, for pictures.
@@ -176,13 +177,13 @@ const UI = (function () {
     const P = second ? Object.assign({}, T.parts, secondShape()) : third ? Object.assign({}, T.parts, thirdShape()) : T.parts;
     const turn = facing === undefined ? '' : `;transform:rotate(${facing}deg)`;
     return `<g transform="translate(${-T.center[0]} ${-T.center[1]})">` +
-      `<path d="${P.body}" fill="${second ? c.hull2 : c.hull}" ${OUTLINE}/>` +
+      `<path d="${P.body}" fill="${second ? c.hull2 : c.hull}" ${TANK_LINE}/>` +
       patternMarkup(c.pattern, c.ink, P.body) +
-      `<path d="${P.treadL}" fill="${c.treads}" ${OUTLINE}/>` +
-      `<path d="${P.treadR}" fill="${c.treads}" ${OUTLINE}/>` +
-      (third ? '' : `<path d="${P.turret}" fill="${c.turret}" ${OUTLINE}/>`) +
-      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${third ? c.treads : c.gun}" ${OUTLINE}/>` +
-      (third ? `<path d="${P.turret}" fill="${c.hull}" ${OUTLINE}/>` : '') + `</g>` +
+      `<path d="${P.treadL}" fill="${c.treads}" ${TANK_LINE}/>` +
+      `<path d="${P.treadR}" fill="${c.treads}" ${TANK_LINE}/>` +
+      (third ? '' : `<path d="${P.turret}" fill="${c.turret}" ${TANK_LINE}/>`) +
+      `<g class="barrel" style="transform-origin:${T.pivot[0]}px ${T.pivot[1]}px${turn}"><path d="${P.barrel}" fill="${third ? c.treads : c.gun}" ${TANK_LINE}/>` +
+      (third ? `<path d="${P.turret}" fill="${c.hull}" ${TANK_LINE}/>` : '') + `</g>` +
       `</g>`;
   }
 
