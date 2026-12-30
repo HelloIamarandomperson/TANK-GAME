@@ -465,13 +465,14 @@
   }
 
   // ---- picking any colour ----
-  // A colour wheel with the other players' colours marked on it, and a slider for how dark it is.
+  // A colour wheel with the other players' colours marked on it, a slider for how dark it is, and a box to type it.
   const DESIGN_STORE = 'tank_design';
   const savedDesign = () => {
     const c = localStorage.getItem(DESIGN_STORE);
     return c && Designs.valid(c) ? c : Designs.encode(Designs.solid('#2ab7a9'));
   };
   let hue = 0, strength = 0, brightness = 1;
+  let typing = false;            // the hex box was changed last, so it leads and the wheel follows
   const picked = () => Designs.fromHsv(hue, strength, brightness);
   // where a colour sits on the wheel, as CSS positions
   const spot = (h, s) => ({ left: `${50 + 50 * s * Math.cos(h * Math.PI / 180)}%`, top: `${50 + 50 * s * Math.sin(h * Math.PI / 180)}%` });
@@ -488,13 +489,20 @@
   function openDesigner(color) {
     [hue, strength, brightness] = Designs.toHsv(Designs.decode(color).hull);
     [hue, strength] = Designs.nearestFree(hue, strength, takenColours());
-    brightness = Math.max(0.15, brightness);
+    typing = false;
     $('designError').textContent = '';
     $('design').hidden = false;
     drawDesigner();
   }
 
   function drawDesigner() {
+    let problem = '';
+    if (typing) {
+      const hex = Designs.parseHex($('designHex').value), typed = hex && Designs.toHsv(hex);
+      problem = hex ? clash(typed[0], typed[1]) : 'A hex colour is # and six of 0 to 9 and A to F, like #2AB7A9.';
+      if (!problem) [hue, strength, brightness] = typed;
+      $('designError').textContent = problem;
+    } else $('designHex').value = picked().toUpperCase();
     const hex = picked(), code = Designs.encode(Designs.solid(hex)), look = Designs.look(code);
     const tag = document.createElement('span');
     tag.className = 'tag'; tag.textContent = myName;
@@ -503,7 +511,7 @@
     $('designTank').appendChild(tag);
     $('wheelColours').style.filter = `brightness(${brightness})`;       // exactly what the darkness does to a colour
     Object.assign($('wheelKnob').style, spot(hue, strength), { background: hex });
-    $('designSave').disabled = !!clash(hue, strength);       // someone may have taken a colour here meanwhile
+    $('designSave').disabled = !!(problem || clash(hue, strength));       // someone may have taken a colour here meanwhile
     $('wheelOthers').replaceChildren(...others().flatMap(m => {
       const theirs = Designs.look(m.color).hull, [h, s] = Designs.toHsv(theirs);
       const zone = document.createElement('span');
@@ -524,12 +532,15 @@
     const dx = e.clientX - box.left - r, dy = e.clientY - box.top - r;
     const h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, s = Math.min(1, Math.hypot(dx, dy) / r);
     $('designError').textContent = clash(h, s);
-    if (!$('designError').textContent) { hue = h; strength = s; }   // inside a circle the click does nothing
+    typing = false;
+    if (!$('designError').textContent) { hue = h; strength = s; brightness = Math.max(0.15, brightness); }   // inside a circle the click does nothing
     drawDesigner();
   }
   $('wheel').addEventListener('pointerdown', e => { $('wheel').setPointerCapture(e.pointerId); pickAt(e); });
   $('wheel').addEventListener('pointermove', e => { if (e.buttons) pickAt(e); });
-  $('designShade').oninput = () => { brightness = $('designShade').value / 100; drawDesigner(); };
+  $('designShade').oninput = () => { typing = false; $('designError').textContent = ''; brightness = $('designShade').value / 100; drawDesigner(); };
+  $('designHex').oninput = () => { typing = true; drawDesigner(); };
+  $('designHex').onkeydown = e => { if (e.key === 'Enter') $('designSave').click(); };
   $('designCancel').onclick = () => { $('design').hidden = true; };
   $('designSave').onclick = () => {
     const code = Designs.encode(Designs.solid(picked()));
@@ -547,22 +558,22 @@
     const iAmSeated = players.some(m => m.id === myId);
     const mine = members.find(m => m.id === myId);
 
-    // Tank picker: any colour nobody else has taken.
+    // Tank picker: the original four, unless someone else has that colour or one too close to it, and the wheel.
     $('pickLabel').hidden = $('pickList').hidden = !iAmSeated;
     const picks = $('pickList');
     picks.innerHTML = '';
-    for (const c of Designs.NAMES) {
-      const owner = members.find(m => m.color === c);
+    for (const c of Designs.OFFERED) {
+      const near = Designs.tooClose(...Designs.toHsv(Designs.look(c).hull).slice(0, 2), takenColours());
       const b = document.createElement('button');
-      const taken = !!owner && owner.id !== myId;
+      const isMine = !!mine && mine.color === c, taken = !isMine && near >= 0;
       b.innerHTML = `${UI.tankChip(c, 56)}<span></span>`;
-      b.querySelector('span').textContent = taken ? owner.name : colorName(c);
+      b.querySelector('span').textContent = taken ? others()[near].name : colorName(c);
       b.disabled = taken;
-      b.classList.toggle('sel', !!owner && owner.id === myId);
-      b.onclick = () => pickColor(mine && mine.color === c ? null : c).catch(() => {});
+      b.classList.toggle('sel', isMine);
+      b.onclick = () => pickColor(isMine ? null : c).catch(() => {});
       picks.appendChild(b);
     }
-    const own = mine && mine.color && !Designs.PRESETS[mine.color] ? mine.color : null;
+    const own = mine && mine.color && !Designs.OFFERED.includes(mine.color) ? mine.color : null;
     const design = document.createElement('button');
     design.innerHTML = `${UI.tankChip(own || savedDesign(), 56)}<span>${own ? 'My colour' : 'Any colour'}</span>`;
     design.classList.toggle('sel', !!own);

@@ -131,8 +131,9 @@ round turret). The table and the #2 shape follow `Tanks.svg`.
 
 ### Tank designs
 
-Pick one of eight ready-made colours, or **Any colour**: a colour wheel, with the other players' colours marked
-on it inside circles you can't pick in, and a darker / lighter slider. The darker and lighter parts of the tank are worked out from your colour. The design is remembered by your browser.
+Pick one of the four original colours, or **Any colour**: a colour wheel, with the other players' colours marked
+on it inside circles you can't pick in, a darker / lighter slider, and a box to type a hex colour. A ready-made
+colour is greyed out while another player has it or one too close to it. The darker and lighter parts of the tank are worked out from your colour. The design is remembered by your browser.
 
 ### Older versions
 

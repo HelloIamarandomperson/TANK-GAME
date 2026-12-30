@@ -13,6 +13,16 @@ assert.equal(D.look(D.encode(D.solid('#222222'))).text, '#fff');
 // the colour wheel: there and back again
 for (const c of ['#2ab7a9', '#ffd966', '#222222', '#ffffff', '#ff0000', '#808080']) assert.equal(D.fromHsv(...D.toHsv(c)), c);
 assert.equal(D.fromHsv(120, 1, 1), '#00ff00');
+assert.deepEqual(D.OFFERED, ['yellow', 'purple', 'blue', 'green']);
+assert.ok(D.valid('red'));       // no longer offered, but old games still use it
+// typed colours
+for (const t of ['#2ab7a9', '2AB7A9', ' #2Ab7a9 ']) assert.equal(D.parseHex(t), '#2ab7a9');
+for (const t of ['', '#2ab', '2ab7a', '#2ab7a9f', 'red', '#gggggg', null]) assert.equal(D.parseHex(t), null, String(t));
+// none of the offered colours is too close to another
+for (const c of D.OFFERED) {
+  const rest = D.OFFERED.filter(o => o !== c).map(o => D.PRESETS[o].body);
+  assert.equal(D.tooClose(...D.toHsv(D.PRESETS[c].body).slice(0, 2), rest), -1, c);
+}
 // no picking inside the circle round a taken colour
 const [h, sat] = D.toHsv('#e06666');
 assert.equal(D.tooClose(h, sat, ['#38761d', '#e06666']), 1);

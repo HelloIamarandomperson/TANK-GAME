@@ -19,6 +19,9 @@
     teal:   { body: '#2ab7a9', dark: '#1a7a70', light: '#7fd8cf', tag: '#a2e0da', edge: '#00a896', name: '#a2e0da', pick: '#d5f3f0', line: '#0b6e63' }
   };
   const NAMES = Object.keys(PRESETS);
+  // The lobby only offers the original four. The rest stay for hot-seat games with more than four players, and for
+  // lobbies, games and replays that already use them.
+  const OFFERED = NAMES.slice(0, 4);
   // Hull patterns are switched off for now. ui.js can still draw 'stripes', 'bands', 'checks', 'dots', 'diagonal'
   // and 'half': to bring them back, list them here and give the designer their buttons again.
   const PATTERNS = ['plain'];
@@ -78,6 +81,12 @@
     }).join('');
   }
 
+  // what someone typed as a hex colour, with or without the #, as '#rrggbb', or null
+  function parseHex(text) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(text).trim());
+    return m ? '#' + m[1].toLowerCase() : null;
+  }
+
   // Around each colour already taken is a circle on the wheel that nobody else can pick in. CLOSE is its radius,
   // as a part of the wheel's. Darkness does not come into it.
   const CLOSE = 0.18;
@@ -117,5 +126,5 @@
     });
   }
 
-  return { PRESETS, NAMES, PATTERNS, valid, encode, decode, solid, look, toHsv, fromHsv, CLOSE, tooClose, nearestFree };
+  return { PRESETS, NAMES, OFFERED, PATTERNS, valid, encode, decode, solid, look, toHsv, fromHsv, parseHex, CLOSE, tooClose, nearestFree };
 });
