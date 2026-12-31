@@ -10,6 +10,8 @@
 //                   with rewind=1 to receive it. That is what lets a game be picked up days later.
 //                   Before a game starts it holds the lobby instead (see lobby.js), so seats, tanks and
 //                   the host are kept while people come and go.
+//   tank:ROOM-plans premoves to pass (see premove.js), stored the same way. They have a channel of their own so that
+//                   someone who is waiting never sends the game itself, and can't overwrite a newer turn.
 //   tank-live:ROOM  presence + "sync" requests, never stored. While someone is online, they answer a
 //                   joining client with their state (or lobby), so it also works without the stored copy.
 (() => {
@@ -60,6 +62,10 @@
   // you undid, and view is the board as it would look with the draft applied (null when there is no draft).
   // Nobody else sees any of it, and nothing is published until Commit.
   let pending = [], redone = [], view = null;
+  // Premoves (see premove.js): while you wait, planning is the tank whose next turn you are drafting, or null, and
+  // planBase the board as it would be then. The same draft (pending, redone, view) is used. premoves holds the
+  // ones you have set, by tank id, and passes is the room's shared record of premoves to pass.
+  let planning = null, planBase = null, premoves = new Map(), premovesOf = '', passes = null, passTimer = null, plansCh = null;
   let mode = null;             // 'move' | 'shoot' | 'trade' | null
   let message = '';
   let copied = false;          // the Copy replay button says so for a moment
@@ -76,13 +82,17 @@
   let joinedAt = Date.now();   // when this page joined the room (server time)
   const now = () => Date.now() + clockSkew;
 
-  const shown = () => view || st;      // what is drawn: the draft if there is one
+  const base = () => (planning ? planBase : st);
+  const shown = () => view || base();  // what is drawn: the draft if there is one
   // whose go it is: in the set-up, the first tank of the player placing
   const cur = () => st && (st.phase === 'placing' ? st.players.find(p => Rules.ownerOf(p) === Rules.placerOf(st)) : st.players[st.turn]);
   const placing = () => !!st && st.phase === 'placing';
   // myId is a player; in version 2 each player owns two of the tanks in st.players.
   const iAmPlayer = () => !!(st && st.players.some(p => Rules.ownerOf(p) === myId));
   const canAct = () => !!(!outdated && st && st.phase !== 'over' && (LOCAL || Rules.ownerOf(cur()) === myId));
+  const canPlan = () => !!(!LOCAL && !outdated && st && st.phase === 'playing' && Rules.versionOf(st) > 1 && !canAct() && iAmPlayer());
+  const canDraft = () => canAct() || !!planning;
+  const actor = () => (planning ? Rules.byId(st, planning) : cur());      // the tank being drafted for
 
   function ctx() {
     const c = cur();
@@ -90,12 +100,13 @@
       room, mode, message, offline, outdated, copied, isLocal: LOCAL,
       canShare: !!(st && st.history && st.history.length),
       myId: LOCAL ? (c && Rules.ownerOf(c)) : myId,
-      canAct: canAct() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
+      canAct: canDraft() && review === null, review, live: shown(), history: (shown() && shown().history) || [],
       draft: pending.length, redo: redone.length,
       draftLog: view ? view.history.length - (st.history || []).length : 0,
       spectator: !LOCAL && !iAmPlayer(),
       alerts: canNotify() ? alertsOn : null,
       discord: !LOCAL && iAmPlayer() ? !!hookNow() : null,
+      planning, premoves: canPlan() && review === null ? planRows() : null,
       targets: placing() && canAct() && pending.length < Rules.placeCount(st) ? Rules.placeTargets(st, pending) : []
     };
   }
@@ -169,9 +180,10 @@
     return v;
   }
 
-  function adopt(s, mine) {
-    const prev = st;
-    pending = []; redone = []; view = null;            // a new committed state replaces any draft
+  function adopt(s, ours, note) {
+    const prev = st, half = planning ? { id: planning, actions: pending, mode } : null;
+    $('blast').hidden = true;                          // it asked about a draft that is not the same any more
+    pending = []; redone = []; view = null; planning = planBase = null;     // a new committed state replaces any draft
     // keep looking back only if the line being looked at is still the same one
     if (review !== null && !(prev && prev.startedAt === s.startedAt && JSON.stringify((s.history || [])[review]) === JSON.stringify((prev.history || [])[review]))) review = null;
     const turnChanged = !prev || prev.startedAt !== s.startedAt || prev.turn !== s.turn || prev.placing !== s.placing;
@@ -183,10 +195,174 @@
     if (turnChanged) { mode = null; message = ''; }
     else if (mode && !modeUsable(mode)) mode = null;
 
-    if (mine && !LOCAL && stateCh) stateCh.publish('state', s);
+    if (ours && !LOCAL && stateCh) stateCh.publish('state', s);
+    const news = [note, settle(), half && keepHalf(half), !prev && offerDraft()].filter(Boolean).join(' ');
+    if (news) message = news;
     render();
     showOver();
     maybeClaim();
+  }
+
+  // ---- premoves ----
+  const PLAN_STORE = () => `tank_premove_${room}_${myId}`;
+  const isPass = plan => !plan.actions.length;
+  const savePremoves = () => {
+    try {
+      if (premoves.size) localStorage.setItem(PLAN_STORE(), JSON.stringify([...premoves.values()]));
+      else localStorage.removeItem(PLAN_STORE());
+    } catch (e) { /* not remembered over a reload */ }
+  };
+
+  // Your premoves for this game: the ones this browser kept, and your shared passes (also set on another device).
+  function loadPremoves() {
+    if (LOCAL || !st || !iAmPlayer()) { premoves = new Map(); premovesOf = ''; return; }
+    if (premovesOf !== st.startedAt + myId) {
+      premovesOf = st.startedAt + myId;
+      let kept = [];
+      try { kept = JSON.parse(localStorage.getItem(PLAN_STORE())) || []; } catch (e) { /* nothing usable */ }
+      premoves = new Map(kept.filter(p => p && p.game === st.startedAt && Rules.byId(st, p.id)).map(p => [p.id, p]));
+    }
+    if (!passes || passes.game !== st.startedAt) return;
+    for (const p of st.players) {
+      if (Rules.ownerOf(p) !== myId || !passes.passes[p.id]) continue;
+      const have = premoves.get(p.id), plan = Premove.passOf(passes, p.id), at = passes.passes[p.id].at;
+      if (plan && !(have && have.at >= at) && Premove.pending(st, plan) && !Premove.hitSince(st, plan)) premoves.set(p.id, plan);
+      else if (!plan && have && isPass(have) && have.at < at) premoves.delete(p.id);
+    }
+  }
+
+  // After every new state: drop premoves whose turn is over, and call off all that were set before a tank of yours was
+  // hit. Returns what to tell the player.
+  function settle() {
+    if (LOCAL) return '';
+    loadPremoves();
+    let hurt = null, passed = '';
+    for (const [id, plan] of premoves) {
+      const hit = Premove.pending(st, plan) && Premove.hitSince(st, plan);
+      if (hit) hurt = hit;
+      else if (Premove.pending(st, plan)) continue;
+      else if (isPass(plan) && Rules.byId(st, id).alive && !canAct()) passed = `Your premove for tank ${Rules.byId(st, id).num} was played.`;
+      premoves.delete(id);
+    }
+    savePremoves();
+    return hurt ? `Premoves called off: tank ${hurt.num} was hit.` : passed;
+  }
+
+  // Play the premoves that come next. Yours play here. Other players' shared passes are played by whoever committed
+  // the turn before (committed), so the room gets one new state and one ping, for someone who really has to act.
+  function advance(s, committed) {
+    let played = [], off = '';
+    while (!LOCAL && s.phase === 'playing') {
+      const t = s.players[s.turn], own = Rules.ownerOf(t) === myId;
+      const plan = own ? premoves.get(t.id) : committed && passes && passes.game === s.startedAt && Premove.passOf(passes, t.id);
+      if (!plan || !Premove.pending(s, plan) || (own && planning === t.id)) break;     // still being changed: it stays a draft
+      const next = Premove.play(s, plan);
+      if (!next) {
+        if (own && !Premove.hitSince(s, plan)) off = `Your premove was called off: ${Premove.problem(s, plan)}.`;
+        break;
+      }
+      if (own) { played.push(t.num); premoves.delete(t.id); }
+      s = next; committed = true;
+    }
+    const note = played.length ? `Your premove for tank ${played.join(' and ')} was played.` : '';
+    return { s, note: [note, off].filter(Boolean).join(' ') };
+  }
+
+  // The page was opened with the turn already here: nothing plays behind your back, the premove is a draft to look at.
+  function offerDraft() {
+    const plan = canAct() && !placing() && premoves.get(cur().id);
+    if (!plan || pending.length || !Premove.pending(st, plan)) return '';
+    const why = Premove.problem(st, plan);
+    if (why) { premoves.delete(plan.id); savePremoves(); return `Your premove was called off: ${why}.`; }
+    if (isPass(plan)) return 'Your premove was to pass. Commit to do that.';
+    pending = plan.actions.slice(); view = Rules.preview(st, pending).state;
+    return 'Your premove is here as a draft. Commit to play it.';
+  }
+
+  // A premove still being drafted when the board changes: keep as much of it as is still allowed.
+  function keepHalf(half) {
+    const t = Rules.byId(st, half.id);
+    if (!t || !t.alive || st.phase !== 'playing') return '';
+    const now = canAct() && cur().id === half.id;                   // its turn has come: carry on as a normal draft
+    if (!now && !canPlan()) return half.actions.length ? 'It is your turn. The premove you were making was not set.' : '';
+    if (!now) { planning = half.id; planBase = Premove.base(st, half.id); }
+    for (const a of half.actions) {
+      const r = Rules.apply(shown(), a);
+      if (!r.ok) break;
+      pending.push(a); view = r.state;
+    }
+    if (half.mode && modeUsable(half.mode)) mode = half.mode;
+    const lost = pending.length < half.actions.length ? ' Part of it is not possible any more.' : '';
+    return now ? `Your turn is here. What you were planning is now a draft.${lost}` : lost ? `The board changed.${lost}` : '';
+  }
+
+  function openPlan(id) {
+    const t = Rules.byId(st, id), plan = premoves.get(id);
+    if (!canPlan() || !t || !t.alive || Rules.ownerOf(t) !== myId) return;
+    planning = id; planBase = Premove.base(st, id);
+    pending = []; redone = []; view = null; mode = null; message = '';
+    if (plan) {                                                     // start from the one that is set
+      for (const a of plan.actions) {
+        const r = Rules.apply(shown(), a);
+        if (!r.ok) break;
+        pending.push(a); view = r.state;
+      }
+    }
+    render();
+  }
+  function closePlan() {
+    planning = planBase = null; pending = []; redone = []; view = null; mode = null; message = '';
+    render();
+  }
+
+  function setPlan() {
+    const r = Premove.make(st, planning, pending, now());
+    if (!r.ok) { message = r.error; render(); return; }
+    premoves.set(planning, r.plan);
+    savePremoves();
+    closePlan();
+    sharePlan(r.plan.id, isPass(r.plan) ? Premove.entry(r.plan) : null);
+  }
+  function cancelPlan(id) {
+    if (!premoves.delete(id)) return;
+    savePremoves();
+    message = 'Premove cancelled.';
+    render();
+    sharePlan(id, null);
+  }
+
+  // Tell the room about a premove to pass, or take back one it may have.
+  function sharePlan(id, entry) {
+    if (!passes || passes.game !== st.startedAt) passes = Premove.share(st.startedAt);
+    const old = passes.passes[id];
+    if (!entry && !(old && !old.off)) return;                       // the room never knew of it
+    passes.passes[id] = entry || { at: Math.max(now(), old.at + 1), off: true };
+    sendPlans().catch(() => {
+      message = entry ? 'The premove could not be sent, so it only plays while this page is open.' : 'The room could not be told, so the pass may still be played.';
+      render();
+    });
+  }
+  function sendPlans() {
+    clearTimeout(passTimer); passTimer = null;
+    return plansCh ? Promise.resolve(plansCh.publish('plans', passes)) : Promise.reject(new Error('not connected'));
+  }
+  // Someone's copy of the shared passes: take what is newer in it, and send back what it is missing.
+  function onPlansMsg(msg) {
+    if (outdated) return;
+    passes = Premove.merge(passes, msg.data);
+    if (Premove.ahead(passes, msg.data)) { if (!passTimer) passTimer = setTimeout(() => sendPlans().catch(() => {}), 100 + Math.random() * 400); }
+    else { clearTimeout(passTimer); passTimer = null; }
+    if (st) { loadPremoves(); render(); }
+  }
+
+  // What the panel shows while you wait: each living tank of yours, and its premove.
+  function planRows() {
+    return st.players.filter(p => p.alive && Rules.ownerOf(p) === myId).map(p => {
+      const plan = premoves.get(p.id);
+      if (!plan) return { id: p.id, num: p.num, at: Rules.square(p.x, p.y, Rules.sizeOf(st)) };
+      const b = Premove.base(st, p.id), why = Premove.problem(b, plan);
+      return { id: p.id, num: p.num, words: Premove.words(st, plan), away: isPass(plan), why, steps: why || planning === p.id ? [] : Premove.steps(b, plan) };
+    });
   }
 
   // Only the host can start another game. Games from before the host was kept in them have none, so there any
@@ -288,8 +464,8 @@
   // ---- player input ----
   // Try an action as part of the draft. It is checked against the draft so far, but not published.
   function perform(action) {
-    if (!canAct() || review !== null) return;
-    const a = Object.assign({ by: cur().id }, action);
+    if (!canDraft() || review !== null) return;
+    const a = Object.assign({ by: actor().id }, action);
     const r = Rules.apply(shown(), a);
     if (!r.ok) { message = r.error; render(); return; }
     pending.push(a); redone = []; view = r.state; message = '';
@@ -298,16 +474,16 @@
   }
 
   function undo() {
-    if (!canAct() || review !== null || !pending.length) return;
+    if (!canDraft() || review !== null || !pending.length) return;
     redone.push(pending.pop());
-    view = placing() ? placedView() : pending.length ? Rules.preview(st, pending).state : null;
+    view = placing() ? placedView() : pending.length ? Rules.preview(base(), pending).state : null;
     message = '';
     if (mode && !modeUsable(mode)) mode = null;
     render();
   }
 
   function redo() {
-    if (!canAct() || review !== null || !redone.length) return;
+    if (!canDraft() || review !== null || !redone.length) return;
     if (placing()) { pending.push(redone.pop()); view = placedView(); message = ''; render(); return; }
     const a = redone[redone.length - 1];
     const r = Rules.apply(shown(), a);
@@ -320,20 +496,28 @@
   // Commit: lock the whole draft in and pass the turn. This is the only thing that gets published.
   // A turn that blows up your tank is asked about first, since it can't be taken back once committed.
   function commit() {
-    if (!canAct() || review !== null || (placing() && pending.length < Rules.placeCount(st))) return;
-    if (pending.some(a => a.type === 'detonate')) { $('blast').hidden = false; return; }
-    lockIn();
+    if (!canDraft() || review !== null || (placing() && pending.length < Rules.placeCount(st))) return;
+    if (pending.some(a => a.type === 'detonate')) {
+      $('blastText').textContent = planning
+        ? 'When this turn comes, it plays by itself and detonates your tank: the tank is destroyed, and every tank right beside it loses 1 HP. You can cancel the premove until then.'
+        : 'This turn detonates your tank. It is destroyed, and every tank right beside it loses 1 HP. Once you commit, it can\u2019t be undone.';
+      $('blastYes').textContent = planning ? 'Set premove' : 'Commit and detonate';
+      $('blast').hidden = false;
+      return;
+    }
+    if (planning) setPlan(); else lockIn();
   }
-  $('blastYes').onclick = () => { $('blast').hidden = true; lockIn(); };
+  $('blastYes').onclick = () => { $('blast').hidden = true; if (planning) setPlan(); else lockIn(); };
   $('blastNo').onclick = () => { $('blast').hidden = true; };
 
   function lockIn() {
     if (!canAct() || review !== null) return;
     const r = Rules.applyTurn(st, placing() ? [{ by: Rules.placerOf(st), type: 'place', cells: pending }] : pending);
     if (!r.ok) { message = r.error; render(); return; }
-    applyHook(r.state, st);
-    adopt(r.state, true);
-    ping(r.state);
+    const next = advance(r.state, true);               // and the premoves that follow
+    applyHook(next.s, st);
+    adopt(next.s, true, next.note);
+    ping(next.s);
   }
 
   // Look back at a log line (again to return). It only changes what this screen shows.
@@ -344,7 +528,7 @@
   }
 
   function onCell(x, y) {
-    if (!canAct() || review !== null) return;
+    if (!canDraft() || review !== null) return;
     if (placing()) {
       if (pending.length >= Rules.placeCount(st)) message = `${pending.length > 1 ? 'All your tanks are' : 'Your tank is'} down. Commit, or Undo.`;
       else if (!Rules.placeTargets(st, pending).some(c => c.x === x && c.y === y)) message = 'You cannot put a tank there.';
@@ -355,7 +539,7 @@
     if (!mode) { message = 'Choose an action first.'; render(); return; }
     if (mode === 'move') { perform({ type: 'move', to: { x, y } }); return; }
     const t = shown().players.find(p => p.alive && p.x === x && p.y === y);
-    if (!t || t.id === cur().id) { message = 'Click a tank in range.'; render(); return; }
+    if (!t || t.id === actor().id) { message = 'Click a tank in range.'; render(); return; }
     perform({ type: mode, target: t.id });
   }
 
@@ -383,7 +567,10 @@
     if (id === 'alerts') { toggleAlerts(); return; }
     if (id === 'discord') { openHook(); return; }
     if (id === 'now') { review = null; render(); return; }
-    if (!canAct() || review !== null) return;
+    if (review === null && id.startsWith('plan:')) { openPlan(id.slice(5)); return; }
+    if (review === null && id.startsWith('unplan:')) { cancelPlan(id.slice(7)); return; }
+    if (!canDraft() || review !== null) return;
+    if (id === 'back') { closePlan(); return; }
     if (id === 'undo') { undo(); return; }
     if (id === 'redo') { redo(); return; }
     if (id === 'commit') { commit(); return; }
@@ -396,6 +583,7 @@
   UI.init($('stage'), { onCell, onButton, onLog });
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && (mode || review !== null)) { mode = null; review = null; render(); }
+    else if (e.key === 'Escape' && planning && $('blast').hidden) closePlan();
     const k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'z' && !(e.target && e.target.tagName === 'INPUT')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y' && !(e.target && e.target.tagName === 'INPUT')) { e.preventDefault(); redo(); }
@@ -737,7 +925,7 @@
     sessionStorage.setItem('tank_id', pid);
     $('claim').hidden = true;
     if (liveCh) liveCh.presence.update({ name: myName, pid, joinedAt, lobby: Lobby.FORMAT }).catch(() => {});
-    message = '';
+    message = [settle(), offerDraft()].filter(Boolean).join(' ');
     render();
     showOver();
   }
@@ -776,20 +964,30 @@
     const s = msg.data;
     if (!s || !s.players) return;
     if (Rules.versionOf(s) > Rules.VERSION) {    // made by a newer page: do not guess at it
-      outdated = true; mode = null; pending = []; redone = []; view = null;
+      outdated = true; mode = null; pending = []; redone = []; view = null; planning = planBase = null;
       $('lobbyMsg').textContent = Rules.NEWER;
       render();
       return;
     }
     clearTimeout(replyTimer);                    // someone already answered a sync request
     if (gotStored) gotStored();
-    if (Rules.newer(s, st)) adopt(s, false);     // also ignores the echo of our own publish
+    if (!Rules.newer(s, st)) return;             // also ignores the echo of our own publish
+    // Your premove plays if this page was open when the turn came. On opening the page it is offered as a draft.
+    const next = st && st.startedAt === s.startedAt ? advance(s, false) : { s, note: '' };
+    if (next.s === s) { adopt(s, false, next.note); return; }
+    applyHook(next.s, s);
+    adopt(next.s, true, next.note);
+    ping(next.s);
   }
 
   function onSyncMsg(msg) {
     if (msg.connectionId === connection.id || outdated || !(st || (presenceReady && seats.size))) return;
     clearTimeout(replyTimer);
-    replyTimer = setTimeout(() => (st ? liveCh.publish('state', st) : liveCh.publish('lobby', Lobby.record(seats))), 40 + Math.random() * 300);
+    replyTimer = setTimeout(() => {
+      if (!st) { liveCh.publish('lobby', Lobby.record(seats)); return; }
+      liveCh.publish('state', st);
+      if (passes) liveCh.publish('plans', passes);
+    }, 40 + Math.random() * 300);
   }
 
   async function join() {
@@ -826,9 +1024,11 @@
       const stored = new Promise(resolve => { gotStored = resolve; setTimeout(resolve, 1500); });
       // One listener per channel, for every message name, added before the channel attaches. With a separate
       // listener per name, the stored message (rewind) could arrive between the first and the second one and be missed.
-      const onMsg = msg => (msg.name === 'state' ? onStateMsg(msg) : msg.name === 'lobby' ? onLobbyMsg(msg) : msg.name === 'sync' ? onSyncMsg(msg) : null);
+      const onMsg = msg => (msg.name === 'state' ? onStateMsg(msg) : msg.name === 'lobby' ? onLobbyMsg(msg) : msg.name === 'plans' ? onPlansMsg(msg) : msg.name === 'sync' ? onSyncMsg(msg) : null);
       await stateCh.subscribe(onMsg);
       await liveCh.subscribe(onMsg);
+      plansCh = client.channels.get(`tank:${room}-plans`, { params: { rewind: '1' } });
+      plansCh.subscribe(onMsg).catch(() => { plansCh = null; });     // the game works without it
       liveCh.publish('sync', {});                // ask anyone online for the game or lobby too
       await stored;                              // the stored game or lobby, if there is one (or give up waiting)
       gotStored = null;
