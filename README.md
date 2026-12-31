@@ -48,6 +48,8 @@ Extra things:
   version 4; a version 3 game, where each player places all 3 tanks at once, also plays on as it was).
 - **Past games** (also under `index.html?replay`) lists the newest 30 games this browser has played or watched,
   to replay or copy later. The list is kept in the browser only, so clearing site data removes it.
+- **Premoves** (like in online chess): while you wait, set the next turn of any of your tanks in the panel under the
+  log, see "Premoves" below.
 - Nobody can skip another player: the game waits until the player whose turn it is commits.
 - The **Log** on the right lists every action of the game in order (scroll to look back), in notation: squares are
   named like chess (letters across, numbers from the bottom), and Bob #1 is Bob's first tank.
@@ -97,6 +99,20 @@ Version 2.5: 2 to 8 players. **Be the last player with a tank.**
 - Press **Commit** to end the turn. A committed turn cannot be taken back.
 - Commit with no actions to pass. Unused stars carry over.
 - The turn never ends on its own. Closing the page before you commit discards the draft.
+
+### Premoves
+
+While someone else is playing, you can set each of your tanks' next turn. It plays by itself when that turn comes.
+
+- Plan it with the normal buttons, or leave it empty to pass, then press **Set premove**. You can change or cancel it
+  until it plays. It is drawn faintly on your own board, and nobody else sees it.
+- It plays as a whole or not at all. It is called off, and the game waits for you, if:
+  - any of your tanks was hit since you set it;
+  - a tank it would shoot or blast is not on the same square any more, or a blast would now hit another tank;
+  - any part of it is no longer allowed, such as a square that has been taken.
+- A premove to **pass** also plays while your page is closed. Any other stays in your browser, so nobody can find it and
+  dodge, and plays only while your page is open. If you come back after the turn has come, it is there as a draft.
+- Not in a one-screen (`?local`) game, or in version 1 games.
 
 ### Actions
 
@@ -160,6 +176,8 @@ and no Detonate.
 | `index.html` | Page shell, lobby and styles |
 | `rules.js` | Rules engine (pure functions, no DOM or network) |
 | `rules.test.js` | Rules unit tests: `node rules.test.js` |
+| `premove.js` | Premoves: planning, checking and playing them, and the shared passes (no DOM or network) |
+| `premove.test.js` | Premove tests: `node premove.test.js` |
 | `designs.js` | Tank colours and custom designs (no DOM) |
 | `designs.test.js` | Design tests: `node designs.test.js` |
 | `ui.js` | Draws the game as one SVG laid out like the original test board |
@@ -190,7 +208,7 @@ online or for a couple of minutes afterwards):
 2. Add a rule with the match expression `tank:*` and tick **Persist last message**. Save.
    (It must be `tank:*`, not just `tank`: a plain `tank` rule only matches a channel named exactly `tank`, not `tank:ROOM`.)
 
-(The game's channels are named `tank:ROOM` and `tank-live:ROOM`.)
+(The game's channels are named `tank:ROOM`, `tank:ROOM-plans` and `tank-live:ROOM`.)
 3. Under the plan's persistence settings, set **Persist last** to the longest duration (up to 365 days, available
    on every plan including free). Leave **Persist all** off: the game does not need it.
 
@@ -202,11 +220,13 @@ carry on, including the log.
 ## How the networking works
 
 After each action, the player whose turn it is applies it locally with `rules.js` and publishes the
-full new game state. Everyone else adopts the newest snapshot. There are two Ably channels per room:
+full new game state. Everyone else adopts the newest snapshot. There are three Ably channels per room:
 
 - `tank:ROOM` carries game states, and before a game starts the saved lobby (`lobby.js`). With the rule above,
   Ably stores the newest message, and every page attaches with `rewind=1` to receive it. Each page merges the
   lobby seat by seat (newest change wins) and sends back anything the stored copy is missing.
+- `tank:ROOM-plans` carries premoves to pass, stored the same way. Whoever commits the turn before one plays it
+  along with their own, so the room gets one new state. It is not shown to other players, but it is in the page's data.
 - `tank-live:ROOM` carries who is online (presence) and "sync" requests. Nothing on it is stored. While
   someone is online they also answer a joining page with their copy of the game.
 

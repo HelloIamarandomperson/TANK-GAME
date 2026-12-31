@@ -832,7 +832,7 @@ const UI = (function () {
         : kind === 'w' ? `${who(v[0])} Win`
         : `${who(v[0])} pass`;
       const cls = (n < firstDraft ? '' : 'draft') + (ctx.review === n ? ' sel' : '');
-      s += `<p data-i="${n}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${line}${n < firstDraft ? '' : ' (not committed)'}</p>`;
+      s += `<p data-i="${n}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${line}${n < firstDraft ? '' : ctx.planning ? ' (premove)' : ' (not committed)'}</p>`;
       raised = 0;
     });
     return s || '<p class="empty">No moves yet.</p>';
@@ -930,6 +930,15 @@ const UI = (function () {
     } else if (over && !ctx.canAct) {
       head = champion ? `${esc(champion.name)} wins!` : 'Draw!';
       hint = 'Game over.';
+    } else if (ctx.planning) {
+      head = `Premove \u00b7 tank ${cur.num}`;
+      hint = over ? 'That ends the game.'
+        : !cur.alive ? 'That tank blew up. Set the premove, or Undo.'
+        : ctx.mode === 'move' ? 'Click a marked square (up to 2 spaces).'
+        : ctx.mode === 'shoot' ? 'Click a tank with a red ring to shoot it.'
+        : ctx.mode === 'trade' ? `Click a tank with a ${dark() ? 'white' : 'black'} ring to give it 1 star.`
+        : ctx.draft ? 'Only you see it. It plays when this tank\u2019s turn comes.'
+        : `Plan its next turn (round ${state.round}), or set it empty to pass.`;
     } else if (ctx.canAct) {
       head = ctx.isLocal ? `${esc(tankName(cur))}’s turn` : `Your turn${cur.num ? ` · tank ${cur.num}` : ''}`;
       hint = over ? 'That ends the game. Commit to lock it in.'
@@ -941,7 +950,7 @@ const UI = (function () {
         : ctx.draft > 0 ? `Draft: ${ctx.draft} not committed yet. Nobody sees it until you commit.` : '';   // the header already says it is your turn
     } else {
       head = `${esc(tankName(cur))}’s turn`;
-      hint = ctx.spectator ? 'You are watching this game.' : 'Waiting…';
+      hint = ctx.spectator ? 'You are watching this game.' : ctx.premoves && ctx.premoves.length ? 'Waiting\u2026 You can set your next turns now.' : 'Waiting…';
     }
     if (ctx.outdated) hint = Rules.NEWER;
     else if (ctx.offline) hint = 'Connection lost. Reconnecting…';
@@ -960,10 +969,14 @@ const UI = (function () {
     } else {
       s += small('undo', 4050, 190, 'Undo' + n(ctx.draft), ctx.canAct && ctx.draft > 0, 'Undo (Ctrl+Z)');
       s += small('redo', 4250, 190, 'Redo' + n(ctx.redo), ctx.canAct && ctx.redo > 0, 'Redo (Ctrl+Y)');
-      s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === Rules.placeCount(state)), 'Lock in your actions and end your turn');
+      if (ctx.planning) s += small('commit', 4450, 350, `<tspan font-weight="bold">${ctx.draft ? 'Set premove' : 'Premove a pass'}</tspan>`, ctx.canAct, 'Play this by itself when the turn comes');
+      else s += small('commit', 4450, 350, '<tspan font-weight="bold">Commit turn</tspan>', ctx.canAct && (!placing || ctx.draft === Rules.placeCount(state)), 'Lock in your actions and end your turn');
     }
     if (placing && ctx.review === null) return s + text(3630, 1500, 36, 'Any empty square outside the grey centre.');
-    const all = placing ? [] : buttons(state, ctx, cur), step = all.length > 4 ? 84 : 100;   // five buttons sit closer together
+    if (ctx.premoves && !ctx.planning && ctx.premoves.length) return s + premoveRows(ctx.premoves);
+    const all = placing ? [] : buttons(state, ctx, cur);
+    if (ctx.planning) all.push({ id: 'back', label: 'Back', note: 'without changing the premove', cost: '', on: ctx.canAct });
+    const step = all.length > 5 ? 71 : all.length > 4 ? 84 : 100;   // five or six buttons sit closer together
     all.forEach((b, i) => {
       const y = 1420 - (all.length > 4 ? 6 : 0) + i * step, h = step - 10, mid = y + h / 2 + 14;
       s += `<g class="btn${b.on ? '' : ' off'}" data-btn="${b.id}">` +
@@ -973,6 +986,38 @@ const UI = (function () {
         `</g>`;
     });
     return s;
+  }
+
+  // While you wait: a box for each of your living tanks, to set, change or cancel its premove.
+  function premoveRows(rows) {
+    const step = Math.min(140, 426 / rows.length), h = step - 12, two = h > 80;      // many tanks: one line each
+    return rows.map((p, i) => {
+      const y = 1414 + i * step, set = p.words !== undefined, w = set ? 940 : 1180, words = set && p.words.length > 26 ? p.words.slice(0, 25) + '\u2026' : p.words;
+      const note = !set ? 'Set its next turn now' : p.why ? `Won\u2019t play now: ${p.why}` : p.away ? 'Plays even if you close the game' : 'Plays if this page is open';
+      const colour = set && p.why ? 'var(--red)' : 'var(--grey6)';
+      return `<g class="btn" data-btn="plan:${esc(p.id)}"><title>${set ? 'Change this premove' : 'Plan this tank\u2019s next turn'}</title><rect x="3620" y="${y}" width="${w}" height="${h}" fill="var(--paper)"/>` +
+        text(3650, y + (two ? h / 2 - 8 : h / 2 + 14), 42, `<tspan font-weight="bold">Tank ${p.num}</tspan> ${set ? esc(words) : `on ${p.at}`}`) +
+        (two ? text(3650, y + h / 2 + 38, 32, esc(note), ` fill="${colour}"`) : '') + `</g>` +
+        (set ? `<g class="btn" data-btn="unplan:${esc(p.id)}"><title>Take this premove back</title><rect x="4572" y="${y}" width="228" height="${h}" fill="var(--paper)"/>` +
+          text(4686, y + h / 2 + 14, 40, 'Cancel', ' text-anchor="middle"') + `</g>` : '');
+    }).join('');
+  }
+
+  // The premoves you have set, drawn faintly on the board the way a log line is when you look back at it.
+  function premoveMarks(ctx) {
+    if (!ctx.premoves || ctx.review !== null) return '';
+    return ctx.premoves.map(p => (p.steps || []).map(([state, i]) => {
+      const kind = state.history[i][1], tank = state.players[state.history[i][2]];
+      if (kind === 'k' || kind === 'w' || kind === 'z') return '';
+      const next = state.history[i + 1];
+      if (kind === 'r' && next && next[1] === 'r') return '';
+      let extra = '';
+      if (kind === 'r') {
+        const by = tank.range - last[0].players[state.history[i][2]].range;
+        extra = `<text class="mark-label" x="${cellCx(tank.x)}" y="${sy(tank.y) > 0 ? top(tank.y) - 4 : top(tank.y) + CELL + 40}" font-size="50" font-weight="bold" text-anchor="middle" fill="var(--ink)" stroke="var(--paper)" stroke-width="12" paint-order="stroke">R +${by}</text>`;
+      }
+      return `<g class="premove" opacity=".5">${marksMarkup(state, { review: i, history: state.history })}${extra}</g>`;
+    }).join('')).join('');
   }
 
   function infoMarkup(state, ctx) {
@@ -1251,7 +1296,7 @@ const UI = (function () {
     layers.gain.innerHTML = gainMarkup(state, ctx);
     layers.ranges.innerHTML = rangesMarkup(state);
     syncTanks(state);
-    layers.marks.innerHTML = marksMarkup(state, ctx);
+    layers.marks.innerHTML = marksMarkup(state, ctx) + premoveMarks(ctx);
     renderLog(ctx.live || state, ctx);
     layers.logbtn.innerHTML = copyButtonMarkup(state, ctx);
     layers.actions.innerHTML = actionsMarkup(state, ctx, cur);

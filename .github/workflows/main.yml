@@ -25,6 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node rules.test.js
+      - run: node premove.test.js
       - run: node replay.test.js
       - run: node lobby.test.js
       - run: node discord.test.js
