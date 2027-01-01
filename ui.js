@@ -1239,6 +1239,14 @@ const UI = (function () {
     return { out, w: rx + right, h: Math.max(h1, h2) + 20, row };
   }
 
+  // The window's size as if nobody had pinched to zoom. On an iPhone or iPad, innerWidth and innerHeight shrink while
+  // you are pinched in, so the next move or reload would draw the whole game too small, with lines too thick for it.
+  // clientWidth doesn't shrink, so it gives the pinch away. Everywhere else this is just innerWidth and innerHeight.
+  function windowSize() {
+    const pinch = Math.max(1, document.documentElement.clientWidth / window.innerWidth);
+    return [window.innerWidth * pinch, window.innerHeight * pinch];
+  }
+
   function applyLayout() {
     const ids = ['r-top', 'r-rules', 'r-board', 'r-log', 'r-actions'];
     document.body.classList.toggle('small', layout !== 'wide');
@@ -1255,20 +1263,20 @@ const UI = (function () {
     }
     svg.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`);
     // tall: as wide as the screen. side: small enough that the board row fits the screen's height.
-    const width = layout === 'tall' ? window.innerWidth : Math.min(window.innerWidth, window.innerHeight * p.w / p.row);
+    const [w, h] = windowSize(), width = layout === 'tall' ? w : Math.min(w, h * p.w / p.row);
     svg.style.width = width + 'px';
     svg.style.height = width * p.h / p.w + 'px';
   }
 
   function onResize() {
-    if (last && layoutFor(window.innerWidth, window.innerHeight) !== layout) render(last[0], last[1]);
+    if (last && layoutFor(...windowSize()) !== layout) render(last[0], last[1]);
     else { if (last) applyLayout(); placeLog(); }
   }
 
   function render(state, ctx) {
     if (!svg || !state) return;
     last = [state, ctx];
-    const mode = layoutFor(window.innerWidth, window.innerHeight);
+    const mode = layoutFor(...windowSize());
     if (mode !== layout) { layout = mode; LW = mode === 'wide' ? 1 : 2; }
     const key = state.startedAt;
     if (key !== gameKey) {           // a new game: forget the old tank sprites
