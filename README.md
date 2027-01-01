@@ -263,8 +263,11 @@ work the same way.
 
 The app in `android/` is a join screen in front of the live website, so it always matches the web version.
 Type a room code, paste or share an invite link, or tap a recent room. Your name, key, webhook and past
-games are saved on the phone, separately from your browser. Turn alerts (phone notifications) do not work
-in the app yet; Discord pings do.
+games are saved on the phone, separately from your browser.
+
+**Turn alerts** (on the app's first screen) also work with the app closed: about every 15 minutes the phone
+reads the saved game of each recent room and notifies you if it has become your turn. Alerts can be later
+than that when Android is saving battery, and force-stopping the app ends them until you open it again.
 
 Build it with `sh android/build.sh`, which writes `android/out/tank-tactics.apk`. Keep
 `android/signing.keystore` (not in git): updates must be signed with the same key.
